@@ -293,6 +293,34 @@ Example usage:
 
 `rc 8 1500` - Gimbal yaw neutral
 
+### 5. Advanced plane (AdvancedLiftDrag)
+
+The `advanced_plane_with_ardupilot` model is a conventional 4-channel fixed-wing
+(aileron, elevator, throttle, rudder) with tricycle landing gear. It uses the
+`gz-sim-advanced-lift-drag-system` plugin with AVL derived stability, damping
+and control surface derivatives taken from the PX4 `advanced_plane` model.
+It has been tested with Gazebo Jetty.
+
+#### Run Gazebo
+
+```bash
+gz sim -v4 -r advanced_plane_runway.sdf
+```
+
+#### Run ArduPilot SITL
+
+Start ArduPlane with the JSON backend and the
+`config/gazebo-advanced-plane.parm` parameter file, or use the launch script
+that starts Gazebo, ArduPlane SITL and QGroundControl together:
+
+```bash
+ARDUPILOT_HOME=$HOME/ardupilot $HOME/ardupilot_gazebo/scripts/launch_advanced_plane_sim.sh --wipe
+```
+
+A detailed guide and the design notes (in Chinese) are available in
+[docs/advanced_plane_sitl_guide.zh-CN.md](docs/advanced_plane_sitl_guide.zh-CN.md)
+and [docs/advanced_aero_discovery_and_design.zh-CN.md](docs/advanced_aero_discovery_and_design.zh-CN.md).
+
 ## Models
 
 In addition to the Iris and Zephyr models included here, a selection
