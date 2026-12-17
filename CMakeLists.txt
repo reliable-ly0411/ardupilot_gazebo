@@ -92,8 +92,10 @@ pkg_check_modules(GST REQUIRED gstreamer-1.0 gstreamer-app-1.0)
 # Fixed-wing calculation library. Keep the numerical model free of Gazebo types.
 
 add_library(ardupilot_gazebo_aero STATIC
+  src/aero/ActuatorDynamics.cc
   src/aero/ControlSurface.cc
   src/aero/FixedWingAero.cc
+  src/aero/PropulsionRotorModel.cc
   src/aero/Slipstream.cc
 )
 set_target_properties(ardupilot_gazebo_aero PROPERTIES
