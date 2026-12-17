@@ -106,6 +106,16 @@ target_include_directories(ardupilot_gazebo_aero PUBLIC include)
 # --------------------------------------------------------------------------- #
 # Build plugin.
 
+add_library(AdvancedLiftDragPropwashPlugin SHARED
+  src/AdvancedLiftDragPropwashPlugin.cc
+  src/AdvancedLiftDragPropwashSdf.cc
+  src/AdvancedLiftDragPropwashStatus.cc
+)
+target_link_libraries(AdvancedLiftDragPropwashPlugin PRIVATE
+  ardupilot_gazebo_aero
+  gz-sim${GZ_SIM_VER}::gz-sim${GZ_SIM_VER}
+)
+
 add_library(ArduPilotPlugin
     SHARED
     src/ArduPilotPlugin.cc
@@ -171,6 +181,7 @@ target_link_libraries(GstCameraPlugin PRIVATE
 
 set(build_targets
   ardupilot_gazebo_aero
+  AdvancedLiftDragPropwashPlugin
   ArduPilotPlugin
   ParachutePlugin
   CameraZoomPlugin
@@ -199,6 +210,7 @@ endforeach()
 
 install(
   TARGETS
+  AdvancedLiftDragPropwashPlugin
   ArduPilotPlugin
   ParachutePlugin
   CameraZoomPlugin
