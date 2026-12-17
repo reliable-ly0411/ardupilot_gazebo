@@ -177,6 +177,14 @@ set(build_targets
   GstCameraPlugin
 )
 
+include(CTest)
+if(BUILD_TESTING)
+  add_executable(test_aero_core tests/aero/test_aero_core.cc)
+  target_link_libraries(test_aero_core PRIVATE ardupilot_gazebo_aero)
+  add_test(NAME test_aero_core COMMAND test_aero_core)
+  list(APPEND build_targets test_aero_core)
+endif()
+
 foreach(target IN LISTS build_targets)
   if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(${target} PRIVATE -Wall -Wextra)
