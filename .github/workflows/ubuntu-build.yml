@@ -76,6 +76,9 @@ jobs:
           cmake .. -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           make -j4
 
+      - name: Run fixed-wing aerodynamic tests
+        run: ctest --test-dir build --output-on-failure
+
       - name: Check SDF files
         run: |
           scripts/check_sdf.sh
