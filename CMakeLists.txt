@@ -89,6 +89,19 @@ pkg_check_modules(GST REQUIRED gstreamer-1.0 gstreamer-app-1.0)
 
 
 # --------------------------------------------------------------------------- #
+# Fixed-wing calculation library. Keep the numerical model free of Gazebo types.
+
+add_library(ardupilot_gazebo_aero STATIC
+  src/aero/ControlSurface.cc
+  src/aero/FixedWingAero.cc
+  src/aero/Slipstream.cc
+)
+set_target_properties(ardupilot_gazebo_aero PROPERTIES
+  POSITION_INDEPENDENT_CODE ON
+)
+target_include_directories(ardupilot_gazebo_aero PUBLIC include)
+
+# --------------------------------------------------------------------------- #
 # Build plugin.
 
 add_library(ArduPilotPlugin
@@ -154,7 +167,15 @@ target_link_libraries(GstCameraPlugin PRIVATE
 # --------------------------------------------------------------------------- #
 # Compiler warnings.
 
-foreach(target ArduPilotPlugin ParachutePlugin CameraZoomPlugin GstCameraPlugin)
+set(build_targets
+  ardupilot_gazebo_aero
+  ArduPilotPlugin
+  ParachutePlugin
+  CameraZoomPlugin
+  GstCameraPlugin
+)
+
+foreach(target IN LISTS build_targets)
   if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(${target} PRIVATE -Wall -Wextra)
   endif()
