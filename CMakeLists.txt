@@ -89,7 +89,32 @@ pkg_check_modules(GST REQUIRED gstreamer-1.0 gstreamer-app-1.0)
 
 
 # --------------------------------------------------------------------------- #
+# Fixed-wing calculation library. Keep the numerical model free of Gazebo types.
+
+add_library(ardupilot_gazebo_aero STATIC
+  src/aero/ActuatorDynamics.cc
+  src/aero/ControlSurface.cc
+  src/aero/FixedWingAero.cc
+  src/aero/PropulsionRotorModel.cc
+  src/aero/Slipstream.cc
+)
+set_target_properties(ardupilot_gazebo_aero PROPERTIES
+  POSITION_INDEPENDENT_CODE ON
+)
+target_include_directories(ardupilot_gazebo_aero PUBLIC include)
+
+# --------------------------------------------------------------------------- #
 # Build plugin.
+
+add_library(AdvancedLiftDragPropwashPlugin SHARED
+  src/AdvancedLiftDragPropwashPlugin.cc
+  src/AdvancedLiftDragPropwashSdf.cc
+  src/AdvancedLiftDragPropwashStatus.cc
+)
+target_link_libraries(AdvancedLiftDragPropwashPlugin PRIVATE
+  ardupilot_gazebo_aero
+  gz-sim${GZ_SIM_VER}::gz-sim${GZ_SIM_VER}
+)
 
 add_library(ArduPilotPlugin
     SHARED
@@ -99,6 +124,10 @@ add_library(ArduPilotPlugin
 )
 target_include_directories(ArduPilotPlugin PRIVATE
   include
+)
+target_include_directories(ArduPilotPlugin SYSTEM PRIVATE
+  ${RAPIDJSON_INCLUDE_DIRS}
+  ${RapidJSON_INCLUDE_DIRS}
 )
 target_link_libraries(ArduPilotPlugin PRIVATE
   gz-sim${GZ_SIM_VER}::gz-sim${GZ_SIM_VER}
@@ -118,6 +147,7 @@ target_link_libraries(ParachutePlugin PRIVATE
 add_library(CameraZoomPlugin
   SHARED
   src/CameraZoomPlugin.cc
+  src/Util.cc
 )
 target_include_directories(CameraZoomPlugin PRIVATE
   include
@@ -131,6 +161,7 @@ target_link_libraries(CameraZoomPlugin PRIVATE
 add_library(GstCameraPlugin
   SHARED
   src/GstCameraPlugin.cc
+  src/Util.cc
 )
 target_include_directories(GstCameraPlugin PRIVATE
   include
@@ -148,7 +179,36 @@ target_link_libraries(GstCameraPlugin PRIVATE
 # --------------------------------------------------------------------------- #
 # Compiler warnings.
 
-foreach(target ArduPilotPlugin ParachutePlugin CameraZoomPlugin GstCameraPlugin)
+set(build_targets
+  ardupilot_gazebo_aero
+  AdvancedLiftDragPropwashPlugin
+  ArduPilotPlugin
+  ParachutePlugin
+  CameraZoomPlugin
+  GstCameraPlugin
+)
+
+include(CTest)
+if(BUILD_TESTING)
+  add_executable(test_aero_core tests/aero/test_aero_core.cc)
+  target_link_libraries(test_aero_core PRIVATE ardupilot_gazebo_aero)
+  add_test(NAME test_aero_core COMMAND test_aero_core)
+
+  add_executable(test_aero_plugin tests/aero/test_aero_plugin.cc)
+  target_link_libraries(test_aero_plugin PRIVATE
+    gz-sim${GZ_SIM_VER}::gz-sim${GZ_SIM_VER}
+  )
+  add_dependencies(test_aero_plugin AdvancedLiftDragPropwashPlugin)
+  add_test(NAME test_aero_plugin COMMAND test_aero_plugin)
+  set_tests_properties(test_aero_plugin PROPERTIES
+    ENVIRONMENT "GZ_SIM_SYSTEM_PLUGIN_PATH=$<TARGET_FILE_DIR:AdvancedLiftDragPropwashPlugin>"
+    TIMEOUT 60
+  )
+
+  list(APPEND build_targets test_aero_core test_aero_plugin)
+endif()
+
+foreach(target IN LISTS build_targets)
   if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(${target} PRIVATE -Wall -Wextra)
   endif()
@@ -162,6 +222,7 @@ endforeach()
 
 install(
   TARGETS
+  AdvancedLiftDragPropwashPlugin
   ArduPilotPlugin
   ParachutePlugin
   CameraZoomPlugin

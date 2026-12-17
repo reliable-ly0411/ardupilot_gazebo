@@ -42,6 +42,8 @@
 
 #include <opencv2/opencv.hpp>
 
+#include "Util.hh"
+
 namespace gz {
 namespace sim {
 inline namespace GZ_SIM_VERSION_NAMESPACE {
@@ -62,6 +64,13 @@ class GstCameraPlugin::Impl {
 
     void StopStreaming();
     void StopGstThread();
+
+    /// \brief Start of each log message, naming the camera, as several
+    ///        vehicles can each carry a camera with the same sensor name.
+    std::string LogPrefix() const
+    {
+        return "GstCameraPlugin [" + cameraName + "]: ";
+    }
 
     std::string udpHost{"127.0.0.1"};
     int udpPort{5600};
@@ -128,22 +137,22 @@ void GstCameraPlugin::Configure(
 
     if (!impl->parentSensor.Valid(_ecm))
     {
+        // log-prefix: there is no camera to name
         gzerr << "GstCameraPlugin: must be attached to a camera sensor. "
                  "Failed to initialize" << std::endl;
         return;
     }
 
-    if (auto maybeName = impl->parentSensor.Name(_ecm))
+    if (!impl->parentSensor.Name(_ecm))
     {
-        gzmsg << "GstCameraPlugin: attached to sensor ["
-              << maybeName.value() << "]" << std::endl;
-    }
-    else
-    {
+        // log-prefix: the camera has no name
         gzerr << "GstCameraPlugin: camera sensor has invalid name. "
                  "Failed to initialize" << std::endl;
         return;
     }
+
+    impl->cameraName = RenderingSensorName(_entity, _ecm);
+    gzmsg << impl->LogPrefix() << "attached to camera sensor" << std::endl;
 
     if (auto cameraComp = _ecm.Component<components::Camera>(_entity))
     {
@@ -163,7 +172,7 @@ void GstCameraPlugin::Configure(
     {
         impl->udpPort = _sdf->Get<int>("udp_port");
     }
-    gzmsg << "GstCameraPlugin: streaming video to "
+    gzmsg << impl->LogPrefix() << "streaming video to "
           << impl->udpHost << ":"
           << impl->udpPort << std::endl;
 
@@ -201,7 +210,8 @@ void GstCameraPlugin::Configure(
         }
         else
         {
-            gzwarn << "GstCameraPlugin: keyframe_interval must be in [1, 600]; "
+            gzwarn << impl->LogPrefix()
+                   << "keyframe_interval must be in [1, 600]; "
                    << "using the default of 10 frames" << std::endl;
         }
     }
@@ -214,6 +224,17 @@ void GstCameraPlugin::Configure(
     if (_sdf->HasElement("enable_topic"))
     {
         impl->enableTopic = _sdf->Get<std::string>("enable_topic");
+    }
+
+    // Start on the first camera image, as if enabled on the enable topic.
+    // The image and enable subscriptions are only made in PreUpdate, so
+    // nothing reads or changes the request before then.
+    if (_sdf->HasElement("auto_start_stream") &&
+        _sdf->Get<bool>("auto_start_stream"))
+    {
+        impl->requestedStartStreaming = true;
+        gzmsg << impl->LogPrefix() << "streaming starts with the first camera "
+                 "image (auto_start_stream)" << std::endl;
     }
 
     //! @note subscriptions are deferred to Pre-Update as the enclosing
@@ -229,13 +250,10 @@ void GstCameraPlugin::Configure(
 void GstCameraPlugin::PreUpdate(const UpdateInfo &/*_info*/,
     EntityComponentManager &_ecm)
 {
+    // Configure failed before naming the camera: nothing to do.
     if (impl->cameraName.empty())
     {
-        Entity cameraEntity = impl->parentSensor.Entity();
-        impl->cameraName = removeParentScope(
-            scopedName(cameraEntity, _ecm, "::", false), "::");
-        gzmsg << "GstCameraPlugin: camera name ["
-              << impl->cameraName << "]" << std::endl;
+        return;
     }
 
     // complete initialisation deferred from Configure()
@@ -260,9 +278,9 @@ void GstCameraPlugin::PreUpdate(const UpdateInfo &/*_info*/,
             }
             impl->enableTopic = maybeTopic.value() + "/enable_streaming";
         }
-        gzmsg << "GstCameraPlugin: image topic ["
+        gzmsg << impl->LogPrefix() << "image topic ["
               << impl->imageTopic << "]" << std::endl;
-        gzmsg << "GstCameraPlugin: enable topic ["
+        gzmsg << impl->LogPrefix() << "enable topic ["
               << impl->enableTopic << "]" << std::endl;
 
         // subscribe to gazebo topics
@@ -299,7 +317,7 @@ void GstCameraPlugin::Impl::InitializeCamera()
     if (scene == nullptr || !scene->IsInitialized()
         || scene->SensorCount() == 0)
     {
-        gzwarn << "GstCameraPlugin: no scene or camera sensors available"
+        gzwarn << this->LogPrefix() << "no scene or camera sensors available"
                << std::endl;
         return;
     }
@@ -310,7 +328,7 @@ void GstCameraPlugin::Impl::InitializeCamera()
         auto sensor = scene->SensorByName(cameraName);
         if (!sensor)
         {
-            gzerr << "GstCameraPlugin: unable to find sensor ["
+            gzerr << this->LogPrefix() << "unable to find sensor ["
                   << cameraName << "]" << std::endl;
             return;
         }
@@ -318,7 +336,7 @@ void GstCameraPlugin::Impl::InitializeCamera()
         camera = std::dynamic_pointer_cast<rendering::Camera>(sensor);
         if (!camera)
         {
-            gzerr << "GstCameraPlugin: sensor ["
+            gzerr << this->LogPrefix() << "sensor ["
             << cameraName << "] is not a camera" << std::endl;
             return;
         }
@@ -351,7 +369,7 @@ void GstCameraPlugin::Impl::StartGstThread()
     gst_loop = g_main_loop_new(nullptr, FALSE);
     if (!gst_loop)
     {
-        gzerr << "GstCameraPlugin: failed to create GStreamer main loop"
+        gzerr << this->LogPrefix() << "failed to create GStreamer main loop"
               << std::endl;
         return;
     }
@@ -359,7 +377,7 @@ void GstCameraPlugin::Impl::StartGstThread()
     GstElement *pipeline = gst_pipeline_new(nullptr);
     if (!pipeline)
     {
-        gzerr << "GstCameraPlugin: GStreamer pipeline failed" << std::endl;
+        gzerr << this->LogPrefix() << "GStreamer pipeline failed" << std::endl;
         return;
     }
 
@@ -396,16 +414,16 @@ void GstCameraPlugin::Impl::StartGstThread()
     auto ret = gst_element_set_state(pipeline, GST_STATE_PLAYING);
     if (ret != GST_STATE_CHANGE_SUCCESS)
     {
-        gzmsg << "GstCameraPlugin: GStreamer element set state returned: "
+        gzmsg << this->LogPrefix() << "GStreamer element set state returned: "
               << ret << std::endl;
     }
 
     // this call blocks until the main_loop is killed
-    gzmsg << "GstCameraPlugin: starting GStreamer main loop" << std::endl;
+    gzmsg << this->LogPrefix() << "starting GStreamer main loop" << std::endl;
     isGstMainLoopActive = true;
     g_main_loop_run(gst_loop);
     isGstMainLoopActive = false;
-    gzmsg << "GstCameraPlugin: stopping GStreamer main loop" << std::endl;
+    gzmsg << this->LogPrefix() << "stopping GStreamer main loop" << std::endl;
 
     // Clean up
     gst_element_set_state(pipeline, GST_STATE_NULL);
@@ -418,7 +436,7 @@ void GstCameraPlugin::Impl::StartGstThread()
 
 void GstCameraPlugin::Impl::CreateRtmpPipeline(GstElement *pipeline)
 {
-    gzdbg << "GstCameraPlugin: creating RTMP pipeline" << std::endl;
+    gzdbg << this->LogPrefix() << "creating RTMP pipeline" << std::endl;
     GstElement *queue = gst_element_factory_make("queue", nullptr);
     GstElement *converter = gst_element_factory_make("videoconvert", nullptr);
     GstElement *encoder = CreateEncoder();
@@ -436,7 +454,7 @@ void GstCameraPlugin::Impl::CreateRtmpPipeline(GstElement *pipeline)
     if (!source || !queue || !converter || !encoder || !h264_parser
         || !payloader || !sink)
     {
-        gzerr << "GstCameraPlugin: failed to create GStreamer elements"
+        gzerr << this->LogPrefix() << "failed to create GStreamer elements"
               << std::endl;
         return;
     }
@@ -449,7 +467,7 @@ void GstCameraPlugin::Impl::CreateRtmpPipeline(GstElement *pipeline)
     if (gst_element_link_many(source, queue, converter, encoder,
         h264_parser, payloader, sink, nullptr) != TRUE)
     {
-        gzerr << "GstCameraPlugin: failed to link GStreamer elements"
+        gzerr << this->LogPrefix() << "failed to link GStreamer elements"
               << std::endl;
         return;
     }
@@ -457,7 +475,7 @@ void GstCameraPlugin::Impl::CreateRtmpPipeline(GstElement *pipeline)
 
 void GstCameraPlugin::Impl::CreateGenericPipeline(GstElement *pipeline)
 {
-    gzdbg << "GstCameraPlugin: creating generic pipeline" << std::endl;
+    gzdbg << this->LogPrefix() << "creating generic pipeline" << std::endl;
     GstElement *queue = gst_element_factory_make("queue", nullptr);
     GstElement *converter = gst_element_factory_make("videoconvert", nullptr);
     GstElement *encoder = CreateEncoder();
@@ -479,7 +497,7 @@ void GstCameraPlugin::Impl::CreateGenericPipeline(GstElement *pipeline)
     if (!source || !queue || !converter || !encoder || !h264_parser
         || !payloader || !sink)
     {
-        gzerr << "GstCameraPlugin: failed to create GStreamer elements"
+        gzerr << this->LogPrefix() << "failed to create GStreamer elements"
               << std::endl;
         return;
     }
@@ -492,7 +510,7 @@ void GstCameraPlugin::Impl::CreateGenericPipeline(GstElement *pipeline)
     if (gst_element_link_many(source, queue, converter, encoder,
         h264_parser, payloader, sink, nullptr) != TRUE)
     {
-        gzerr << "GstCameraPlugin: failed to link GStreamer elements"
+        gzerr << this->LogPrefix() << "failed to link GStreamer elements"
               << std::endl;
         return;
     }
@@ -500,7 +518,7 @@ void GstCameraPlugin::Impl::CreateGenericPipeline(GstElement *pipeline)
 
 void GstCameraPlugin::Impl::CreateMpeg2tsPipeline(GstElement *pipeline)
 {
-    gzdbg << "GstCameraPlugin: creating MPEG2TS pipeline" << std::endl;
+    gzdbg << this->LogPrefix() << "creating MPEG2TS pipeline" << std::endl;
     GstElement *queue = gst_element_factory_make("queue", nullptr);
     GstElement *converter = gst_element_factory_make("videoconvert", nullptr);
     GstElement *encoder = CreateEncoder();
@@ -520,7 +538,7 @@ void GstCameraPlugin::Impl::CreateMpeg2tsPipeline(GstElement *pipeline)
     if (!source || !queue || !converter || !encoder || !h264_parser
         || !payloader || !queue_mpeg || !sink)
     {
-        gzerr << "GstCameraPlugin: failed to create GStreamer elements"
+        gzerr << this->LogPrefix() << "failed to create GStreamer elements"
               << std::endl;
         return;
     }
@@ -530,7 +548,7 @@ void GstCameraPlugin::Impl::CreateMpeg2tsPipeline(GstElement *pipeline)
     if (gst_element_link_many(source, queue, converter, encoder,
         h264_parser, payloader, queue_mpeg, sink, nullptr) != TRUE)
     {
-        gzerr << "GstCameraPlugin: failed to link GStreamer elements"
+        gzerr << this->LogPrefix() << "failed to link GStreamer elements"
               << std::endl;
         return;
     }
@@ -541,7 +559,7 @@ GstElement* GstCameraPlugin::Impl::CreateEncoder()
     GstElement* encoder{nullptr};
     if (useCuda)
     {
-        gzdbg << "Using Cuda" << std::endl;
+        gzdbg << this->LogPrefix() << "using Cuda" << std::endl;
         encoder = gst_element_factory_make("nvh264enc", nullptr);
         // preset 5: low-latency-hp
         g_object_set(G_OBJECT(encoder), "bitrate", 800, "preset", 5,
@@ -557,7 +575,7 @@ GstElement* GstCameraPlugin::Impl::CreateEncoder()
         }
         if (encoder)
         {
-            gzdbg << "Using VA-API" << std::endl;
+            gzdbg << this->LogPrefix() << "using VA-API" << std::endl;
             g_object_set(G_OBJECT(encoder), "bitrate", 800,
                 "key-int-max", 10, nullptr);
         }
@@ -597,7 +615,7 @@ void GstCameraPlugin::Impl::OnImage(const msgs::Image &msg)
 
     if (!buffer)
     {
-        gzerr << "GstCameraPlugin: gst_buffer_new_allocate failed"
+        gzerr << this->LogPrefix() << "gst_buffer_new_allocate failed"
               << std::endl;
         return;
     }
@@ -606,7 +624,7 @@ void GstCameraPlugin::Impl::OnImage(const msgs::Image &msg)
 
     if (!gst_buffer_map(buffer, &map, GST_MAP_WRITE))
     {
-        gzerr << "GstCameraPlugin: gst_buffer_map failed" << std::endl;
+        gzerr << this->LogPrefix() << "gst_buffer_map failed" << std::endl;
         return;
     }
 
@@ -627,7 +645,7 @@ void GstCameraPlugin::Impl::OnImage(const msgs::Image &msg)
     if (ret != GST_FLOW_OK)
     {
         // Something wrong, stop pushing
-        gzerr << "GstCameraPlugin: gst_app_src_push_buffer failed"
+        gzerr << this->LogPrefix() << "gst_app_src_push_buffer failed"
               << std::endl;
         g_main_loop_quit(gst_loop);
     }
@@ -635,7 +653,7 @@ void GstCameraPlugin::Impl::OnImage(const msgs::Image &msg)
 
 void GstCameraPlugin::Impl::OnVideoStreamEnable(const msgs::Boolean &msg)
 {
-    gzmsg << "GstCameraPlugin:: streaming: "
+    gzmsg << this->LogPrefix() << "streaming: "
           << (msg.data() ? "started" : "stopped")  << std::endl;
     if (msg.data())
     {

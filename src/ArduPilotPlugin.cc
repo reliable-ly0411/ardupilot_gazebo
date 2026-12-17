@@ -69,6 +69,12 @@
 // can be defined in the <plugin>.
 #define MAX_MOTORS 255
 
+// Range sensors are numbered by their <index>, from kRangeSensorIndexMin to
+// kRangeSensorIndexMax, and sent to ArduPilot as rng_<index>: its JSON
+// interface takes rng_1 to rng_6.
+constexpr int kRangeSensorIndexMin = 1;
+constexpr int kRangeSensorIndexMax = 6;
+
 // Register plugin
 GZ_ADD_PLUGIN(gz::sim::systems::ArduPilotPlugin,
               gz::sim::System,
@@ -205,6 +211,13 @@ class gz::sim::systems::ArduPilotPluginPrivate
 
   /// \brief The model name;
   public: std::string modelName;
+
+  /// \brief Start of each log message: the model name, as several
+  ///        vehicles can run the plugin in one world.
+  public: std::string LogPrefix() const
+  {
+    return "[" + this->modelName + "] ";
+  }
 
   /// \brief The world
   public: gz::sim::World world{gz::sim::kNullEntity};
@@ -368,8 +381,46 @@ class gz::sim::systems::ArduPilotPluginPrivate
   public: int connectionTimeoutCount{0};
 
   /// \brief Max number of consecutive missed ArduPilot controller
-  ///        messages before timeout
+  ///        messages before timeout. Without lock-step the controller
+  ///        is then declared offline; with lock-step the last state
+  ///        is resent and the simulation keeps waiting.
   public: int connectionTimeoutMaxCount{0};
+
+  /// \brief Wall-clock time of the last servo frame accepted from
+  ///        the ArduPilot controller.
+  public: std::chrono::steady_clock::time_point lastServoFrameTime;
+
+  /// \brief True once a lock-step wait for the ArduPilot controller
+  ///        has been reported, so it is reported once per wait.
+  public: bool lockStepWaitReported{false};
+
+  /// \brief Report the start or the end of a lock-step wait for the
+  ///        ArduPilot controller, once each, with the time since the
+  ///        last servo frame.
+  /// \param[in] _waiting True when a wait starts, false when it ends.
+  public: void ReportLockStepWait(bool _waiting)
+  {
+    if (_waiting == this->lockStepWaitReported)
+    {
+      return;
+    }
+    this->lockStepWaitReported = _waiting;
+    const auto waitedMs = std::chrono::duration_cast<
+        std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - this->lastServoFrameTime).count();
+    if (_waiting)
+    {
+      gzwarn << this->LogPrefix()
+          << "No servo frame from ArduPilot for " << waitedMs
+          << " ms, resending the last state."
+          << " Lock-step: the simulation waits until ArduPilot answers.\n";
+    }
+    else
+    {
+      gzmsg << this->LogPrefix()
+          << "ArduPilot answered again after " << waitedMs << " ms\n";
+    }
+  }
 
   /// \brief Transform from model orientation to x-forward and z-up
   public: gz::math::Pose3d modelXYZToAirplaneXForwardZDown;
@@ -395,7 +446,7 @@ class gz::sim::systems::ArduPilotPluginPrivate
   /// \brief Signal handler callback.
   public: void OnSignal(int _sig)
   {
-      gzdbg << "Plugin received signal[" << _sig  << "]\n";
+      gzdbg << this->LogPrefix() << "Plugin received signal[" << _sig  << "]\n";
       this->signal = _sig;
   }
 };
@@ -475,6 +526,7 @@ void gz::sim::systems::ArduPilotPlugin::Configure(
   this->dataPtr->model = gz::sim::Model(_entity);
   if (!this->dataPtr->model.Valid(_ecm))
   {
+    // log-prefix: there is no model to name
     gzerr << "ArduPilotPlugin should be attached to a model "
       << "entity. Failed to initialize." << "\n";
     return;
@@ -485,7 +537,7 @@ void gz::sim::systems::ArduPilotPlugin::Configure(
       _ecm.EntityByComponents(components::World()));
   if (!this->dataPtr->world.Valid(_ecm))
   {
-    gzerr << "World entity not found" <<std::endl;
+    gzerr << this->dataPtr->LogPrefix() << "World entity not found" <<std::endl;
     return;
   }
   if (this->dataPtr->world.Name(_ecm).has_value())
@@ -528,7 +580,11 @@ void gz::sim::systems::ArduPilotPlugin::Configure(
     return;
   }
 
-  // Missed update count before we declare arduPilotOnline status false
+  // Number of consecutive missed servo frames, once ArduPilot is online,
+  // before acting on it. Without lock-step, ArduPilot is then declared
+  // offline and the motor commands are reset. With lock-step, the last
+  // state is resent instead and the simulation keeps waiting for ArduPilot,
+  // so this only sets how often the state is resent.
   this->dataPtr->connectionTimeoutMaxCount =
     sdfClone->Get("connectionTimeoutMaxCount", 10).first;
 
@@ -552,7 +608,7 @@ void gz::sim::systems::ArduPilotPlugin::Configure(
 
   this->dataPtr->configured = true;
 
-  gzlog << "[" << this->dataPtr->modelName << "] "
+  gzmsg << this->dataPtr->LogPrefix()
         << "ArduPilot ready to fly. The force will be with you" << "\n";
 }
 
@@ -569,7 +625,7 @@ void gz::sim::systems::ArduPilotPlugin::LoadControlChannels(
   }
   else if (_sdf->HasElement("rotor"))
   {
-    gzwarn << "[" << this->dataPtr->modelName << "] "
+    gzwarn << this->dataPtr->LogPrefix()
            << "please deprecate <rotor> block, use <control> block instead.\n";
     controlSDF = _sdf->GetElement("rotor");
   }
@@ -585,7 +641,7 @@ void gz::sim::systems::ArduPilotPlugin::LoadControlChannels(
     }
     else if (controlSDF->HasAttribute("id"))
     {
-      gzwarn << "[" << this->dataPtr->modelName << "] "
+      gzwarn << this->dataPtr->LogPrefix()
              <<  "please deprecate attribute id, use channel instead.\n";
       control.channel =
         atoi(controlSDF->GetAttribute("id")->GetAsString().c_str());
@@ -593,7 +649,7 @@ void gz::sim::systems::ArduPilotPlugin::LoadControlChannels(
     else
     {
       control.channel = static_cast<int>(this->dataPtr->controls.size());
-      gzwarn << "[" << this->dataPtr->modelName << "] "
+      gzwarn << this->dataPtr->LogPrefix()
              <<  "id/channel attribute not specified, use order parsed ["
              << control.channel << "].\n";
     }
@@ -604,7 +660,7 @@ void gz::sim::systems::ArduPilotPlugin::LoadControlChannels(
     }
     else
     {
-      gzerr << "[" << this->dataPtr->modelName << "] "
+      gzerr << this->dataPtr->LogPrefix()
             <<  "Control type not specified,"
             << " using velocity control by default.\n";
       control.type = "VELOCITY";
@@ -615,7 +671,7 @@ void gz::sim::systems::ArduPilotPlugin::LoadControlChannels(
         control.type != "EFFORT" &&
         control.type != "COMMAND")
     {
-      gzwarn << "[" << this->dataPtr->modelName << "] "
+      gzwarn << this->dataPtr->LogPrefix()
              << "Control type [" << control.type
              << "] not recognized, must be one of"
              << "VELOCITY, POSITION, EFFORT, COMMAND."
@@ -634,7 +690,7 @@ void gz::sim::systems::ArduPilotPlugin::LoadControlChannels(
     }
     else
     {
-      gzerr << "[" << this->dataPtr->modelName << "] "
+      gzerr << this->dataPtr->LogPrefix()
             << "Please specify a jointName,"
             << " where the control channel is attached.\n";
     }
@@ -644,10 +700,22 @@ void gz::sim::systems::ArduPilotPlugin::LoadControlChannels(
         this->dataPtr->model.Entity(), control.jointName);
     if (control.joint == gz::sim::kNullEntity)
     {
-      gzerr << "[" << this->dataPtr->modelName << "] "
+      gzerr << this->dataPtr->LogPrefix()
             << "Couldn't find specified joint ["
             << control.jointName << "]. This plugin will not run.\n";
       return;
+    }
+
+    // gz-sim has no position command component, so POSITION control only
+    // works through the PID on the joint force.
+    if (control.type == "POSITION" && !control.useForce)
+    {
+      gzerr << this->dataPtr->LogPrefix()
+            << "channel[" << control.channel << "]: POSITION control of joint ["
+            << control.jointName << "] needs <useForce>1</useForce>, "
+            << "the channel is not used.\n";
+      controlSDF = controlSDF->GetNextElement("control");
+      continue;
     }
 
     // set up publisher if relaying the command
@@ -663,12 +731,12 @@ void gz::sim::systems::ArduPilotPlugin::LoadControlChannels(
             "/world/" + this->dataPtr->worldName
           + "/model/" + this->dataPtr->modelName
           + "/joint/" + control.jointName + "/cmd";
-        gzwarn << "[" << this->dataPtr->modelName << "] "
+        gzwarn << this->dataPtr->LogPrefix()
             << "Control type [" << control.type
             << "] requires a valid <cmd_topic>. Using default\n";
       }
 
-      gzmsg << "[" << this->dataPtr->modelName << "] "
+      gzmsg << this->dataPtr->LogPrefix()
         << "Advertising on " << control.cmdTopic << ".\n";
       control.pub = this->dataPtr->
           node.Advertise<msgs::Double>(control.cmdTopic);
@@ -681,7 +749,7 @@ void gz::sim::systems::ArduPilotPlugin::LoadControlChannels(
     }
     else if (controlSDF->HasElement("turningDirection"))
     {
-      gzwarn << "[" << this->dataPtr->modelName << "] "
+      gzwarn << this->dataPtr->LogPrefix()
              << "<turningDirection> is deprecated. Please use"
              << " <multiplier>. Map 'cw' to '-1' and 'ccw' to '1'.\n";
       std::string turningDirection = controlSDF->Get<std::string>(
@@ -697,14 +765,14 @@ void gz::sim::systems::ArduPilotPlugin::LoadControlChannels(
       }
       else
       {
-        gzdbg << "[" << this->dataPtr->modelName << "] "
+        gzdbg << this->dataPtr->LogPrefix()
               << "not string, check turningDirection as float\n";
         control.multiplier = controlSDF->Get<double>("turningDirection");
       }
     }
     else
     {
-      gzdbg << "[" << this->dataPtr->modelName << "] "
+      gzdbg << this->dataPtr->LogPrefix()
             << "channel[" << control.channel
             << "]: <multiplier> (or deprecated <turningDirection>)"
             << " not specified, "
@@ -718,7 +786,7 @@ void gz::sim::systems::ArduPilotPlugin::LoadControlChannels(
     }
     else
     {
-      gzdbg << "[" << this->dataPtr->modelName << "] "
+      gzdbg << this->dataPtr->LogPrefix()
             << "channel[" << control.channel
             << "]: <offset> not specified, default to "
             << control.offset << "\n";
@@ -730,7 +798,7 @@ void gz::sim::systems::ArduPilotPlugin::LoadControlChannels(
     }
     else
     {
-      gzdbg << "[" << this->dataPtr->modelName << "] "
+      gzdbg << this->dataPtr->LogPrefix()
             << "channel[" << control.channel
             << "]: <servo_min> not specified, default to "
             << control.servo_min << "\n";
@@ -742,7 +810,7 @@ void gz::sim::systems::ArduPilotPlugin::LoadControlChannels(
     }
     else
     {
-      gzdbg << "[" << this->dataPtr->modelName << "] "
+      gzdbg << this->dataPtr->LogPrefix()
             << "channel[" << control.channel
             << "]: <servo_max> not specified, default to "
             << control.servo_max << "\n";
@@ -753,7 +821,7 @@ void gz::sim::systems::ArduPilotPlugin::LoadControlChannels(
 
     if (gz::math::equal(control.rotorVelocitySlowdownSim, 0.0))
     {
-      gzwarn << "[" << this->dataPtr->modelName << "] "
+      gzwarn << this->dataPtr->LogPrefix()
              << "control for joint [" << control.jointName
              << "] rotorVelocitySlowdownSim is zero,"
              << " assume no slowdown.\n";
@@ -851,12 +919,13 @@ void gz::sim::systems::ArduPilotPlugin::LoadGpsSensors(
       SensorScopedName(this->dataPtr->model, gpsName);
   if (gpsScopedName.size() > 1)
   {
-    gzwarn << "[" << this->dataPtr->modelName << "] "
+    gzwarn << this->dataPtr->LogPrefix()
            << "multiple names match [" << gpsName << "] using first found"
            << " name.\n";
     for (unsigned k = 0; k < gpsScopedName.size(); ++k)
     {
-      gzwarn << "  sensor " << k << " [" << gpsScopedName[k] << "].\n";
+      gzwarn << this->dataPtr->LogPrefix()
+             << "  sensor " << k << " [" << gpsScopedName[k] << "].\n";
     }
   }
 
@@ -870,7 +939,7 @@ void gz::sim::systems::ArduPilotPlugin::LoadGpsSensors(
   {
     if (gpsScopedName.size() > 1)
     {
-      gzwarn << "[" << this->dataPtr->modelName << "] "
+      gzwarn << this->dataPtr->LogPrefix()
              << "first gps_sensor scoped name [" << gpsScopedName[0]
              << "] not found, trying the rest of the sensor names.\n";
       for (unsigned k = 1; k < gpsScopedName.size(); ++k)
@@ -880,7 +949,8 @@ void gz::sim::systems::ArduPilotPlugin::LoadGpsSensors(
           (sensors::SensorManager::Instance()->GetSensor(gpsScopedName[k]));
         if (this->dataPtr->gpsSensor)
         {
-          gzwarn << "found [" << gpsScopedName[k] << "]\n";
+          gzwarn << this->dataPtr->LogPrefix()
+                 << "found [" << gpsScopedName[k] << "]\n";
           break;
         }
       }
@@ -888,7 +958,7 @@ void gz::sim::systems::ArduPilotPlugin::LoadGpsSensors(
 
     if (!this->dataPtr->gpsSensor)
     {
-      gzwarn << "[" << this->dataPtr->modelName << "] "
+      gzwarn << this->dataPtr->LogPrefix()
              << "gps_sensor scoped name [" << gpsName
              << "] not found, trying unscoped name.\n" << "\n";
       this->dataPtr->gpsSensor = std::dynamic_pointer_cast<sensors::GpsSensor>
@@ -897,13 +967,13 @@ void gz::sim::systems::ArduPilotPlugin::LoadGpsSensors(
 
     if (!this->dataPtr->gpsSensor)
     {
-      gzwarn << "[" << this->dataPtr->modelName << "] "
+      gzwarn << this->dataPtr->LogPrefix()
              << "gps [" << gpsName
              << "] not found, skipping gps support.\n" << "\n";
     }
     else
     {
-      gzwarn << "[" << this->dataPtr->modelName << "] "
+      gzwarn << this->dataPtr->LogPrefix()
              << "  found "  << " [" << gpsName << "].\n";
     }
   }
@@ -933,27 +1003,50 @@ void gz::sim::systems::ArduPilotPlugin::LoadRangeSensors(
     while (sensorSdf)
     {
         SensorIdentifier sensorId;
+        bool valid = true;
 
-        // <type> is required
+        // <type> is required, but not used
         if (sensorSdf->HasElement("type"))
         {
             sensorId.type = sensorSdf->Get<std::string>("type");
         }
         else
         {
-            gzwarn << "[" << this->dataPtr->modelName << "] "
-                << "sensor element 'type' not specified, skipping.\n";
+            gzwarn << this->dataPtr->LogPrefix()
+                << "sensor element 'type' not specified.\n";
         }
 
-        // <index> is required
+        // <index> is required: kRangeSensorIndexMin to kRangeSensorIndexMax,
+        // each used once
         if (sensorSdf->HasElement("index"))
         {
             sensorId.index = sensorSdf->Get<int>("index");
+            if (sensorId.index < kRangeSensorIndexMin ||
+                sensorId.index > kRangeSensorIndexMax)
+            {
+                gzerr << this->dataPtr->LogPrefix()
+                    << "range sensor index [" << sensorId.index
+                    << "] must be between " << kRangeSensorIndexMin
+                    << " and " << kRangeSensorIndexMax << ", skipping.\n";
+                valid = false;
+            }
+            for (const auto &other : sensorIds)
+            {
+                if (valid && other.index == sensorId.index)
+                {
+                    gzerr << this->dataPtr->LogPrefix()
+                        << "range sensor index [" << sensorId.index
+                        << "] is already used by topic [" << other.topic
+                        << "], skipping.\n";
+                    valid = false;
+                }
+            }
         }
         else
         {
-            gzwarn << "[" << this->dataPtr->modelName << "] "
+            gzwarn << this->dataPtr->LogPrefix()
                 << "sensor element 'index' not specified, skipping.\n";
+            valid = false;
         }
 
         // <topic> is required
@@ -963,19 +1056,39 @@ void gz::sim::systems::ArduPilotPlugin::LoadRangeSensors(
         }
         else
         {
-            gzwarn << "[" << this->dataPtr->modelName << "] "
+            gzwarn << this->dataPtr->LogPrefix()
                 << "sensor element 'topic' not specified, skipping.\n";
+            valid = false;
         }
 
+        sensorSdf = sensorSdf->GetNextElement("sensor");
+        if (!valid)
+        {
+            continue;
+        }
         sensorIds.push_back(sensorId);
 
-        sensorSdf = sensorSdf->GetNextElement("sensor");
-
-        gzmsg << "[" << this->dataPtr->modelName << "] range "
+        gzmsg << this->dataPtr->LogPrefix() << "range "
             << "type: " << sensorId.type
             << ", index: " << sensorId.index
             << ", topic: " << sensorId.topic
             << "\n";
+    }
+
+    // One slot per index up to the largest, so that each sensor fills the
+    // rng_<index> it names, before any message can arrive. Slots without
+    // a sensor keep -1.
+    size_t rangeSlots = 0;
+    for (const auto &sensorId : sensorIds)
+    {
+        rangeSlots = std::max(rangeSlots,
+            static_cast<size_t>(sensorId.index - kRangeSensorIndexMin + 1));
+    }
+    {
+        std::lock_guard<std::mutex> lock(this->dataPtr->rangeMsgMutex);
+        /// \todo(anyone) initalise ranges properly
+        /// (AP convention for ignored value?)
+        this->dataPtr->ranges.assign(rangeSlots, -1.0);
     }
 
     /// \todo(anyone) gazebo classic has different rules for generating
@@ -1003,7 +1116,7 @@ void gz::sim::systems::ArduPilotPlugin::LoadRangeSensors(
                 &gz::sim::systems::ArduPilotPluginPrivate::RangeCb,
                 this->dataPtr.get(),
                 std::placeholders::_1,
-                sensorId.index - 1);
+                sensorId.index - kRangeSensorIndexMin);
 
         // Wrap the std::function so we can register the callback
         auto callbackWrapper = RangeOnMessageWrapperPtr(
@@ -1017,11 +1130,7 @@ void gz::sim::systems::ArduPilotPlugin::LoadRangeSensors(
 
         this->dataPtr->rangeCbs.push_back(callbackWrapper);
 
-        /// \todo(anyone) initalise ranges properly
-        /// (AP convention for ignored value?)
-        this->dataPtr->ranges.push_back(-1.0);
-
-        gzmsg << "[" << this->dataPtr->modelName << "] subscribing to "
+        gzmsg << this->dataPtr->LogPrefix() << "subscribing to "
               << topicName << "\n";
     }
 }
@@ -1070,7 +1179,8 @@ void gz::sim::systems::ArduPilotPlugin::PreUpdate(
         {
           if (entities.size() > 1)
           {
-            gzwarn << "Multiple anemometers with name ["
+            gzwarn << this->dataPtr->LogPrefix()
+                   << "Multiple anemometers with name ["
                    << this->dataPtr->anemometerName << "] found. "
                    << "Using the first one.\n";
           }
@@ -1082,13 +1192,14 @@ void gz::sim::systems::ArduPilotPlugin::PreUpdate(
           if (!_ecm.EntityHasComponentType(this->dataPtr->anemometerEntity,
               gz::sim::components::CustomSensor::typeId))
           {
-            gzerr << "Entity with name ["
+            gzerr << this->dataPtr->LogPrefix() << "Entity with name ["
                   << this->dataPtr->anemometerName
                   << "] is not an anemometer.\n";
           }
           else
           {
-            gzmsg << "Found anemometer with name ["
+            gzmsg << this->dataPtr->LogPrefix()
+                  << "Found anemometer with name ["
                   << this->dataPtr->anemometerName
                   << "].\n";
 
@@ -1123,12 +1234,13 @@ void gz::sim::systems::ArduPilotPlugin::PreUpdate(
                     }
                 }
 
-                gzdbg << "Computed anemometers topic to be: "
+                gzdbg << this->dataPtr->LogPrefix()
+                      << "Computed anemometers topic to be: "
                     << anemometerTopicName << ".\n";
             }
             else
             {
-              gzerr << "Parent of anemometer ["
+              gzerr << this->dataPtr->LogPrefix() << "Parent of anemometer ["
                     << this->dataPtr->anemometerName
                     << "] is not a link.\n";
             }
@@ -1136,7 +1248,7 @@ void gz::sim::systems::ArduPilotPlugin::PreUpdate(
         }
         else
         {
-            gzerr << "[" << this->dataPtr->modelName << "] "
+            gzerr << this->dataPtr->LogPrefix()
                   << "anemometer [" << this->dataPtr->anemometerName
                   << "] not found, windvane data will not be sent.\n";
         }
@@ -1196,7 +1308,8 @@ void gz::sim::systems::ArduPilotPlugin::PreUpdate(
         {
           if (entities.size() > 1)
           {
-            gzwarn << "Multiple IMU sensors with name ["
+            gzwarn << this->dataPtr->LogPrefix()
+                   << "Multiple IMU sensors with name ["
                    << this->dataPtr->imuName << "] found. "
                    << "Using the first one.\n";
           }
@@ -1208,13 +1321,14 @@ void gz::sim::systems::ArduPilotPlugin::PreUpdate(
           if (!_ecm.EntityHasComponentType(imuEntity,
               gz::sim::components::Imu::typeId))
           {
-            gzerr << "Entity with name ["
+            gzerr << this->dataPtr->LogPrefix() << "Entity with name ["
                   << this->dataPtr->imuName
                   << "] is not an IMU sensor\n";
           }
           else
           {
-            gzmsg << "Found IMU sensor with name ["
+            gzmsg << this->dataPtr->LogPrefix()
+                  << "Found IMU sensor with name ["
                   << this->dataPtr->imuName
                   << "]\n";
 
@@ -1247,12 +1361,13 @@ void gz::sim::systems::ArduPilotPlugin::PreUpdate(
                     }
                 }
 
-                gzdbg << "Computed IMU topic to be: "
+                gzdbg << this->dataPtr->LogPrefix()
+                      << "Computed IMU topic to be: "
                     << imuTopicName << std::endl;
             }
             else
             {
-              gzerr << "Parent of IMU sensor ["
+              gzerr << this->dataPtr->LogPrefix() << "Parent of IMU sensor ["
                     << this->dataPtr->imuName
                     << "] is not a link\n";
             }
@@ -1260,7 +1375,7 @@ void gz::sim::systems::ArduPilotPlugin::PreUpdate(
         }
         else
         {
-            gzerr << "[" << this->dataPtr->modelName << "] "
+            gzerr << this->dataPtr->LogPrefix()
                   << "imu_sensor [" << this->dataPtr->imuName
                   << "] not found, abort ArduPilot plugin." << "\n";
             return;
@@ -1370,11 +1485,13 @@ bool gz::sim::systems::ArduPilotPlugin::InitSockets(sdf::ElementPtr _sdf) const
 
     // output port configuration is automatic
     if (_sdf->HasElement("listen_addr")) {
-        gzwarn << "Param <listen_addr> is deprecated,"
+        gzwarn << this->dataPtr->LogPrefix()
+               << "Param <listen_addr> is deprecated,"
             << " connection is auto detected\n";
     }
     if (_sdf->HasElement("fdm_port_out")) {
-        gzwarn << "Param <fdm_port_out> is deprecated,"
+        gzwarn << this->dataPtr->LogPrefix()
+               << "Param <fdm_port_out> is deprecated,"
             << " connection is auto detected\n";
     }
 
@@ -1382,7 +1499,7 @@ bool gz::sim::systems::ArduPilotPlugin::InitSockets(sdf::ElementPtr _sdf) const
     // creation failure here, where the plugin can stop cleanly
     if (!this->dataPtr->sock.is_open())
     {
-        gzerr << "[" << this->dataPtr->modelName << "] "
+        gzerr << this->dataPtr->LogPrefix()
             << "failed to create the UDP socket, aborting plugin.\n";
         return false;
     }
@@ -1391,13 +1508,13 @@ bool gz::sim::systems::ArduPilotPlugin::InitSockets(sdf::ElementPtr _sdf) const
     if (!this->dataPtr->sock.bind(this->dataPtr->fdm_address.c_str(),
         this->dataPtr->fdm_port_in))
     {
-        gzerr << "[" << this->dataPtr->modelName << "] "
+        gzerr << this->dataPtr->LogPrefix()
             << "failed to bind with "
             << this->dataPtr->fdm_address << ":" << this->dataPtr->fdm_port_in
             << " aborting plugin.\n";
         return false;
     }
-    gzlog << "[" << this->dataPtr->modelName << "] "
+    gzmsg << this->dataPtr->LogPrefix()
         << "flight dynamics model @ "
         << this->dataPtr->fdm_address << ":" << this->dataPtr->fdm_port_in
         << "\n";
@@ -1500,17 +1617,12 @@ void gz::sim::systems::ArduPilotPlugin::ApplyMotorForces(
       {
         jvcComp->Data()[0] = this->dataPtr->controls[i].cmd;
       }
-      else if (this->dataPtr->controls[i].type == "POSITION")
-      {
-        /// \todo(anyone) figure out whether position control matters,
-        /// and if so, how to use it.
-        gzwarn << "Failed to do position control on joint " << i <<
-            " because there's no JointPositionCmd component (yet?)" << "/n";
-      }
       else if (this->dataPtr->controls[i].type == "EFFORT")
       {
+        // An effort is a force (or torque) whether or not useForce is set:
+        // only the JointForceCmd component is created for EFFORT controls.
         const double force = this->dataPtr->controls[i].cmd;
-        jvcComp->Data()[0] = force;
+        jfcComp->Data()[0] = force;
       }
       else
       {
@@ -1530,7 +1642,7 @@ ssize_t getServoPacket(
   std::string &_fcu_address,
   uint16_t &_fcu_port_out,
   uint32_t _waitMs,
-  const std::string &_modelName,
+  const std::string &_logPrefix,
   TServoPacket &_pkt
 )
 {
@@ -1556,7 +1668,7 @@ ssize_t getServoPacket(
     }
     if (counter > 0)
     {
-        gzwarn << "[" << _modelName << "] "
+        gzwarn << _logPrefix
                << "Drained n packets: " << counter << "\n";
     }
     return recvSize;
@@ -1603,7 +1715,7 @@ bool gz::sim::systems::ArduPilotPlugin::ReceiveServoPacket()
           this->dataPtr->fcu_address,
           this->dataPtr->fcu_port_out,
           waitMs,
-          this->dataPtr->modelName,
+          this->dataPtr->LogPrefix(),
           pkt);
       pkt_magic = pkt.magic;
       pkt_frame_rate = pkt.frame_rate;
@@ -1618,7 +1730,7 @@ bool gz::sim::systems::ArduPilotPlugin::ReceiveServoPacket()
           this->dataPtr->fcu_address,
           this->dataPtr->fcu_port_out,
           waitMs,
-          this->dataPtr->modelName,
+          this->dataPtr->LogPrefix(),
           pkt);
       pkt_magic = pkt.magic;
       pkt_frame_rate = pkt.frame_rate;
@@ -1639,12 +1751,13 @@ bool gz::sim::systems::ArduPilotPlugin::ReceiveServoPacket()
                 // for lock-step resend last state rather than time out
                 if (this->dataPtr->isLockStep)
                 {
+                    this->dataPtr->ReportLockStepWait(true);
                     this->SendState();
                 }
                 else
                 {
                     this->dataPtr->arduPilotOnline = false;
-                    gzwarn << "[" << this->dataPtr->modelName << "] "
+                    gzwarn << this->dataPtr->LogPrefix()
                         << "Broken ArduPilot connection,"
                         << " resetting motor control.\n";
                     this->ResetPIDs();
@@ -1670,7 +1783,7 @@ bool gz::sim::systems::ArduPilotPlugin::ReceiveServoPacket()
     //     oss << pkt_pwm[i] << ", ";
     // }
     // oss << pkt_pwm[max_servo_channels - 1] << "]\n";
-    gzdbg << "\n" << oss.str();
+    gzdbg << this->dataPtr->LogPrefix() << "\n" << oss.str();
 #endif
 
     // check magic, return if invalid
@@ -1679,7 +1792,8 @@ bool gz::sim::systems::ArduPilotPlugin::ReceiveServoPacket()
     uint16_t magic = this->dataPtr->have32Channels ? magic_32 : magic_16;
     if (magic != pkt_magic)
     {
-        gzwarn << "Incorrect protocol magic "
+        gzwarn << this->dataPtr->LogPrefix()
+            << "Incorrect protocol magic "
             << pkt_magic << " should be "
             << magic << "\n";
         return false;
@@ -1691,7 +1805,7 @@ bool gz::sim::systems::ArduPilotPlugin::ReceiveServoPacket()
     {
         this->dataPtr->arduPilotOnline = true;
 
-        gzlog << "[" << this->dataPtr->modelName << "] "
+        gzmsg << this->dataPtr->LogPrefix()
             << "Connected to ArduPilot controller @ "
             << this->dataPtr->fcu_address << ":" << this->dataPtr->fcu_port_out
             << "\n";
@@ -1705,14 +1819,15 @@ bool gz::sim::systems::ArduPilotPlugin::ReceiveServoPacket()
     {
         // nothing to re-initialise: the frame count and FCU address are
         // updated from this packet, and its PWM replaces the motor commands
-        gzwarn << "[" << this->dataPtr->modelName << "] "
+        gzwarn << this->dataPtr->LogPrefix()
             << "ArduPilot controller has reset\n";
     }
 
     // check for duplicate frame
     else if (pkt_frame_count == this->dataPtr->fcu_frame_count)
     {
-        gzwarn << "Duplicate input frame\n";
+        gzwarn << this->dataPtr->LogPrefix()
+            << "Duplicate input frame (no. " << pkt_frame_count << ")\n";
 
         // for lock-step resend last state rather than ignore
         if (this->dataPtr->isLockStep)
@@ -1727,8 +1842,9 @@ bool gz::sim::systems::ArduPilotPlugin::ReceiveServoPacket()
     else if (wasOnline
         && pkt_frame_count != this->dataPtr->fcu_frame_count + 1)
     {
-        gzwarn << "Missed "
-            << pkt_frame_count - this->dataPtr->fcu_frame_count
+        gzwarn << this->dataPtr->LogPrefix()
+            << "Missed "
+            << pkt_frame_count - this->dataPtr->fcu_frame_count - 1
             << " input frames\n";
     }
 
@@ -1737,6 +1853,10 @@ bool gz::sim::systems::ArduPilotPlugin::ReceiveServoPacket()
 
     // reset the connection timeout so we don't accumulate
     this->dataPtr->connectionTimeoutCount = 0;
+
+    // report the end of a lock-step wait, if one was reported
+    this->dataPtr->ReportLockStepWait(false);
+    this->dataPtr->lastServoFrameTime = std::chrono::steady_clock::now();
 
     this->UpdateMotorCommands(pkt_pwm);
 
@@ -1773,7 +1893,7 @@ void gz::sim::systems::ArduPilotPlugin::UpdateMotorCommands(
                   this->dataPtr->controls[i].outputReady = false;
                   this->dataPtr->controls[i].cmd = 0.0;
 #if 0
-                  gzdbg << "apply input chan["
+                  gzdbg << this->dataPtr->LogPrefix() << "apply input chan["
                       << this->dataPtr->controls[i].channel
                       << "] to control chan[" << i
                       << "] with joint name ["
@@ -1791,7 +1911,7 @@ void gz::sim::systems::ArduPilotPlugin::UpdateMotorCommands(
                   this->dataPtr->controls[i].cmd =
                       multiplier * (raw_cmd + offset);
 #if 0
-                  gzdbg << "apply input chan["
+                  gzdbg << this->dataPtr->LogPrefix() << "apply input chan["
                       << this->dataPtr->controls[i].channel
                       << "] to control chan[" << i
                       << "] with joint name ["
@@ -1806,7 +1926,7 @@ void gz::sim::systems::ArduPilotPlugin::UpdateMotorCommands(
             }
             else
             {
-                gzerr << "[" << this->dataPtr->modelName << "] "
+                gzerr << this->dataPtr->LogPrefix()
                     << "control[" << i << "] channel ["
                     << this->dataPtr->controls[i].channel
                     << "] is outside the servo channel range [0, "
@@ -1816,7 +1936,7 @@ void gz::sim::systems::ArduPilotPlugin::UpdateMotorCommands(
         }
         else
         {
-            gzerr << "[" << this->dataPtr->modelName << "] "
+            gzerr << this->dataPtr->LogPrefix()
                 << "too many motors, skipping [" << i
                 << " > " << MAX_MOTORS << "].\n";
         }
@@ -2071,37 +2191,17 @@ void gz::sim::systems::ArduPilotPlugin::CreateStateJSON(
       // Aquire lock on this->dataPtr->ranges
       std::lock_guard<std::mutex> lock(this->dataPtr->rangeMsgMutex);
 
-      // Assume that all range sensors with index less than
-      // ranges.size() provide data.
-      // Use switch-case fall-through to set each range sensor
-      switch (std::min<size_t>(6, this->dataPtr->ranges.size()))
+      // rng_<index> for every slot: ranges has one per index up to the
+      // largest configured, and slots without a sensor hold -1.
+      const size_t count = std::min<size_t>(
+          kRangeSensorIndexMax - kRangeSensorIndexMin + 1,
+          this->dataPtr->ranges.size());
+      for (size_t i = 0; i < count; ++i)
       {
-      case 6:
-          writer.Key("rng_6");
-          writer.Double(this->dataPtr->ranges[5]);
-          [[fallthrough]];
-      case 5:
-          writer.Key("rng_5");
-          writer.Double(this->dataPtr->ranges[4]);
-          [[fallthrough]];
-      case 4:
-          writer.Key("rng_4");
-          writer.Double(this->dataPtr->ranges[3]);
-          [[fallthrough]];
-      case 3:
-          writer.Key("rng_3");
-          writer.Double(this->dataPtr->ranges[2]);
-          [[fallthrough]];
-      case 2:
-          writer.Key("rng_2");
-          writer.Double(this->dataPtr->ranges[1]);
-          [[fallthrough]];
-      case 1:
-          writer.Key("rng_1");
-          writer.Double(this->dataPtr->ranges[0]);
-          break;
-      default:
-          break;
+        const std::string key =
+            "rng_" + std::to_string(static_cast<int>(i) + kRangeSensorIndexMin);
+        writer.Key(key.c_str());
+        writer.Double(this->dataPtr->ranges[i]);
       }
     }
 
@@ -2151,7 +2251,8 @@ void gz::sim::systems::ArduPilotPlugin::SendState() const
         this->dataPtr->fcu_port_out);
 
 #if DEBUG_JSON_IO
-    gzdbg << "sent " << bytes_sent <<  " bytes to "
+    gzdbg << this->dataPtr->LogPrefix()
+          << "sent " << bytes_sent <<  " bytes to "
         << this->dataPtr->fcu_address << ":"
         << this->dataPtr->fcu_port_out << "\n"
         << "frame_count: " << this->dataPtr->fcu_frame_count << "\n";
