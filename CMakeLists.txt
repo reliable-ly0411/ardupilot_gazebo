@@ -193,7 +193,19 @@ if(BUILD_TESTING)
   add_executable(test_aero_core tests/aero/test_aero_core.cc)
   target_link_libraries(test_aero_core PRIVATE ardupilot_gazebo_aero)
   add_test(NAME test_aero_core COMMAND test_aero_core)
-  list(APPEND build_targets test_aero_core)
+
+  add_executable(test_aero_plugin tests/aero/test_aero_plugin.cc)
+  target_link_libraries(test_aero_plugin PRIVATE
+    gz-sim${GZ_SIM_VER}::gz-sim${GZ_SIM_VER}
+  )
+  add_dependencies(test_aero_plugin AdvancedLiftDragPropwashPlugin)
+  add_test(NAME test_aero_plugin COMMAND test_aero_plugin)
+  set_tests_properties(test_aero_plugin PROPERTIES
+    ENVIRONMENT "GZ_SIM_SYSTEM_PLUGIN_PATH=$<TARGET_FILE_DIR:AdvancedLiftDragPropwashPlugin>"
+    TIMEOUT 60
+  )
+
+  list(APPEND build_targets test_aero_core test_aero_plugin)
 endif()
 
 foreach(target IN LISTS build_targets)
