@@ -21,6 +21,9 @@ It also adds the following features:
 The project comprises a Gazebo plugin to connect to ArduPilot SITL
 (Software In The Loop) and some example models and worlds.
 
+The optional [fixed-wing aerodynamics system](docs/fixed_wing_aerodynamics.md)
+models propeller slipstream, control surfaces and propulsion.
+
 ## Prerequisites
 
 Gazebo Harmonic (LTS) and Gazebo Jetty (LTS) are supported and built in CI
