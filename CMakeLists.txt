@@ -100,6 +100,10 @@ add_library(ArduPilotPlugin
 target_include_directories(ArduPilotPlugin PRIVATE
   include
 )
+target_include_directories(ArduPilotPlugin SYSTEM PRIVATE
+  ${RAPIDJSON_INCLUDE_DIRS}
+  ${RapidJSON_INCLUDE_DIRS}
+)
 target_link_libraries(ArduPilotPlugin PRIVATE
   gz-sim${GZ_SIM_VER}::gz-sim${GZ_SIM_VER}
 )
