@@ -49,7 +49,8 @@ jobs:
           gstreamer1.0-plugins-bad \
           gstreamer1.0-plugins-ugly \
           gstreamer1.0-libav \
-          gstreamer1.0-gl
+          gstreamer1.0-gl \
+          python3-numpy
 
       # Put ccache into github cache for faster build
       - name: Prepare ccache timestamp
@@ -78,6 +79,22 @@ jobs:
 
       - name: Run fixed-wing aerodynamic tests
         run: ctest --test-dir build --output-on-failure
+
+      - name: Run Python Reference Unit Tests
+        shell: bash
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          python3 -B tests/aero/test_aero_reference.py -v
+
+      - name: Run Short Wind-Tunnel Smoke Test
+        shell: bash
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+          GZ_BIN: gz
+          GZ_SIM_SYSTEM_PLUGIN_PATH: ${{ github.workspace }}/build
+        run: |
+          python3 -Bu tests/aero/run_wind_tunnel.py --mode ci_smoke
 
       - name: Check SDF files
         run: |
