@@ -1,0 +1,739 @@
+<?xml version="1.0"?>
+<sdf version="1.9">
+  <model name="glider_advanced_with_ardupilot">
+    <!--
+      Standard aerospace FLU link frame: +X forward, +Y left, +Z up.
+      Composite mass budget = 1.500 kg:
+        base_link     : 1.495 kg at (0.000920, 0.0, -0.000301)
+        aileron_left  : 0.001 kg at (-0.0640, +0.90, +0.035)
+        aileron_right : 0.001 kg at (-0.0640, -0.90, +0.035)
+        elevator      : 0.001 kg at (-0.8625,  0.00, +0.250)
+        rudder        : 0.001 kg at (-0.8650,  0.00, +0.130)
+        propeller_hub : 0.001 kg at (+0.4800,  0.00,  0.000)
+      Composite CG = (0.000000, 0.000000, 0.000000) m == <cp>0 0 0</cp>.
+    -->
+    <link name="base_link">
+      <pose>0 0 0 0 0 0</pose>
+      <inertial>
+        <pose>0.000920 0.0 -0.000301 0 0 0</pose>
+        <mass>1.495</mass>
+        <inertia>
+          <ixx>0.36</ixx>
+          <ixy>0</ixy>
+          <ixz>0</ixz>
+          <iyy>0.18</iyy>
+          <iyz>0</iyz>
+          <izz>0.52</izz>
+        </inertia>
+      </inertial>
+
+      <!-- IMU sensor aligned to FRD (180 deg roll from FLU) -->
+      <sensor name="imu_sensor" type="imu">
+        <pose degrees="true">0 0 0 180 0 0</pose>
+        <always_on>1</always_on>
+        <update_rate>1000.0</update_rate>
+      </sensor>
+
+      <!-- Sleek sailplane fuselage pod visual -->
+      <visual name="fuselage_pod_visual">
+        <pose>0.16 0 0 0 1.57079632679 0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.044</radius>
+            <length>0.58</length>
+          </cylinder>
+        </geometry>
+        <material>
+          <ambient>0.94 0.95 0.97 1.0</ambient>
+          <diffuse>0.94 0.95 0.97 1.0</diffuse>
+          <specular>0.35 0.35 0.35 1.0</specular>
+        </material>
+      </visual>
+      <visual name="canopy_visual">
+        <pose>0.22 0 0.022 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.24 0.056 0.042</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.12 0.22 0.35 1.0</ambient>
+          <diffuse>0.12 0.22 0.35 1.0</diffuse>
+          <specular>0.6 0.6 0.6 1.0</specular>
+        </material>
+      </visual>
+      <visual name="tail_boom_visual">
+        <pose>-0.47 0 0.01 0 1.57079632679 0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.014</radius>
+            <length>0.74</length>
+          </cylinder>
+        </geometry>
+        <material>
+          <ambient>0.18 0.20 0.23 1.0</ambient>
+          <diffuse>0.18 0.20 0.23 1.0</diffuse>
+        </material>
+      </visual>
+
+      <!-- High-AR wing visual: span = 2.683 m, chord = 0.168 m, area = 0.45 m^2, AR = 16.0 -->
+      <visual name="wing_center_visual">
+        <pose>0.0 0.0 0.035 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.168 1.000 0.018</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.95 0.96 0.98 1.0</ambient>
+          <diffuse>0.95 0.96 0.98 1.0</diffuse>
+          <specular>0.3 0.3 0.3 1.0</specular>
+        </material>
+      </visual>
+      <visual name="wing_outer_left_visual">
+        <pose>0.020 0.9208 0.035 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.128 0.8416 0.016</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.95 0.96 0.98 1.0</ambient>
+          <diffuse>0.95 0.96 0.98 1.0</diffuse>
+        </material>
+      </visual>
+      <visual name="wing_outer_right_visual">
+        <pose>0.020 -0.9208 0.035 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.128 0.8416 0.016</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.95 0.96 0.98 1.0</ambient>
+          <diffuse>0.95 0.96 0.98 1.0</diffuse>
+        </material>
+      </visual>
+      <visual name="winglet_left_visual">
+        <pose>-0.020 1.3416 0.065 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.11 0.008 0.070</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.90 0.32 0.10 1.0</ambient>
+          <diffuse>0.90 0.32 0.10 1.0</diffuse>
+        </material>
+      </visual>
+      <visual name="winglet_right_visual">
+        <pose>-0.020 -1.3416 0.065 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.11 0.008 0.070</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.90 0.32 0.10 1.0</ambient>
+          <diffuse>0.90 0.32 0.10 1.0</diffuse>
+        </material>
+      </visual>
+
+      <!-- T-tail vertical and horizontal stabilizers -->
+      <visual name="vstab_visual">
+        <pose>-0.78 0.0 0.13 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.12 0.012 0.24</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.94 0.95 0.97 1.0</ambient>
+          <diffuse>0.94 0.95 0.97 1.0</diffuse>
+        </material>
+      </visual>
+      <visual name="hstab_visual">
+        <pose>-0.79 0.0 0.25 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.10 0.56 0.010</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.94 0.95 0.97 1.0</ambient>
+          <diffuse>0.94 0.95 0.97 1.0</diffuse>
+        </material>
+      </visual>
+
+      <!-- Belly launch skid visual -->
+      <visual name="belly_skid_visual">
+        <pose>0.06 0.0 -0.072 0 -0.05236 0</pose>
+        <geometry>
+          <box>
+            <size>0.52 0.024 0.036</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.15 0.15 0.17 1.0</ambient>
+          <diffuse>0.15 0.15 0.17 1.0</diffuse>
+        </material>
+      </visual>
+
+      <!-- Low-friction belly launch skid + outrigger contacts (+3 deg nose-up resting pitch):
+           front bottom at z = -0.130 (x = +0.28), rear bottoms at z = -0.104 (x = -0.22)
+           => atan2(0.026, 0.50) = +2.98 deg nose-up on level runway. -->
+      <collision name="skid_front_collision">
+        <pose>0.28 0.0 -0.115 0 0 0</pose>
+        <geometry>
+          <sphere>
+            <radius>0.015</radius>
+          </sphere>
+        </geometry>
+        <surface>
+          <contact>
+            <ode>
+              <max_vel>10</max_vel>
+              <min_depth>0.002</min_depth>
+            </ode>
+          </contact>
+          <friction>
+            <ode>
+              <mu>0.02</mu>
+              <mu2>0.5</mu2>
+              <fdir1>1 0 0</fdir1>
+            </ode>
+          </friction>
+        </surface>
+      </collision>
+      <collision name="skid_rear_left_collision">
+        <pose>-0.22 0.30 -0.089 0 0 0</pose>
+        <geometry>
+          <sphere>
+            <radius>0.015</radius>
+          </sphere>
+        </geometry>
+        <surface>
+          <contact>
+            <ode>
+              <max_vel>10</max_vel>
+              <min_depth>0.002</min_depth>
+            </ode>
+          </contact>
+          <friction>
+            <ode>
+              <mu>0.02</mu>
+              <mu2>0.5</mu2>
+              <fdir1>1 0 0</fdir1>
+            </ode>
+          </friction>
+        </surface>
+      </collision>
+      <collision name="skid_rear_right_collision">
+        <pose>-0.22 -0.30 -0.089 0 0 0</pose>
+        <geometry>
+          <sphere>
+            <radius>0.015</radius>
+          </sphere>
+        </geometry>
+        <surface>
+          <contact>
+            <ode>
+              <max_vel>10</max_vel>
+              <min_depth>0.002</min_depth>
+            </ode>
+          </contact>
+          <friction>
+            <ode>
+              <mu>0.02</mu>
+              <mu2>0.5</mu2>
+              <fdir1>1 0 0</fdir1>
+            </ode>
+          </friction>
+        </surface>
+      </collision>
+      <collision name="tail_bumper_collision">
+        <pose>-0.80 0.0 -0.055 0 0 0</pose>
+        <geometry>
+          <sphere>
+            <radius>0.010</radius>
+          </sphere>
+        </geometry>
+        <surface>
+          <friction>
+            <ode>
+              <mu>0.05</mu>
+              <mu2>0.5</mu2>
+              <fdir1>1 0 0</fdir1>
+            </ode>
+          </friction>
+        </surface>
+      </collision>
+
+      <gravity>1</gravity>
+      <velocity_decay/>
+      <self_collide>0</self_collide>
+    </link>
+
+    <!-- Folding nose motor-assist spinner hub (fixed visual anchor for ArduPilotPlugin Ch2;
+         NOT bound to <visual_joint_name> so rotor_inertia is never double-counted) -->
+    <link name="propeller_hub">
+      <pose>0.48 0.0 0.0 0 0 0</pose>
+      <inertial>
+        <pose>0 0 0 0 0 0</pose>
+        <mass>0.001</mass>
+        <inertia>
+          <ixx>1e-6</ixx><ixy>0</ixy><ixz>0</ixz>
+          <iyy>1e-6</iyy><iyz>0</iyz><izz>1e-6</izz>
+        </inertia>
+      </inertial>
+      <visual name="spinner_visual">
+        <pose>0.015 0 0 0 1.57079632679 0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.022</radius>
+            <length>0.035</length>
+          </cylinder>
+        </geometry>
+        <material>
+          <ambient>0.90 0.32 0.10 1.0</ambient>
+          <diffuse>0.90 0.32 0.10 1.0</diffuse>
+        </material>
+      </visual>
+      <gravity>1</gravity>
+      <self_collide>0</self_collide>
+    </link>
+    <joint name="propeller_joint" type="fixed">
+      <parent>base_link</parent>
+      <child>propeller_hub</child>
+    </joint>
+
+    <!-- Control surface links (each 0.001 kg; right-hand rule verified in FLU):
+         For trailing edge at r_TE = (-L, 0, 0) aft of hinge:
+           axis × (-L, 0, 0) = (0, -L * az, +L * ay).
+         - axis = (0, -1, 0): +rad moves TE along -Z (DOWN) -> matches +rad = TE down.
+         - axis = (0,  0,-1): +rad moves TE along +Y (LEFT) -> matches +rad = TE left. -->
+    <link name="aileron_left">
+      <pose>-0.044 0.90 0.035 0 0 0</pose>
+      <inertial>
+        <pose>-0.020 0 0 0 0 0</pose>
+        <mass>0.001</mass>
+        <inertia>
+          <ixx>1e-6</ixx><ixy>0</ixy><ixz>0</ixz>
+          <iyy>1e-6</iyy><iyz>0</iyz><izz>1e-6</izz>
+        </inertia>
+      </inertial>
+      <visual name="aileron_left_visual">
+        <pose>-0.020 0 0 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.040 0.80 0.012</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.90 0.32 0.10 1.0</ambient>
+          <diffuse>0.90 0.32 0.10 1.0</diffuse>
+        </material>
+      </visual>
+      <gravity>1</gravity>
+      <self_collide>0</self_collide>
+    </link>
+    <joint name="aileron_left_joint" type="revolute">
+      <parent>base_link</parent>
+      <child>aileron_left</child>
+      <pose>0 0 0 0 0 0</pose>
+      <axis>
+        <xyz>0 -1 0</xyz>
+        <limit>
+          <lower>-0.45</lower>
+          <upper>0.45</upper>
+        </limit>
+        <dynamics>
+          <damping>0.1</damping>
+        </dynamics>
+      </axis>
+    </joint>
+
+    <link name="aileron_right">
+      <pose>-0.044 -0.90 0.035 0 0 0</pose>
+      <inertial>
+        <pose>-0.020 0 0 0 0 0</pose>
+        <mass>0.001</mass>
+        <inertia>
+          <ixx>1e-6</ixx><ixy>0</ixy><ixz>0</ixz>
+          <iyy>1e-6</iyy><iyz>0</iyz><izz>1e-6</izz>
+        </inertia>
+      </inertial>
+      <visual name="aileron_right_visual">
+        <pose>-0.020 0 0 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.040 0.80 0.012</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.90 0.32 0.10 1.0</ambient>
+          <diffuse>0.90 0.32 0.10 1.0</diffuse>
+        </material>
+      </visual>
+      <gravity>1</gravity>
+      <self_collide>0</self_collide>
+    </link>
+    <joint name="aileron_right_joint" type="revolute">
+      <parent>base_link</parent>
+      <child>aileron_right</child>
+      <pose>0 0 0 0 0 0</pose>
+      <axis>
+        <xyz>0 -1 0</xyz>
+        <limit>
+          <lower>-0.45</lower>
+          <upper>0.45</upper>
+        </limit>
+        <dynamics>
+          <damping>0.1</damping>
+        </dynamics>
+      </axis>
+    </joint>
+
+    <link name="elevator">
+      <pose>-0.840 0.0 0.250 0 0 0</pose>
+      <inertial>
+        <pose>-0.0225 0 0 0 0 0</pose>
+        <mass>0.001</mass>
+        <inertia>
+          <ixx>1e-6</ixx><ixy>0</ixy><ixz>0</ixz>
+          <iyy>1e-6</iyy><iyz>0</iyz><izz>1e-6</izz>
+        </inertia>
+      </inertial>
+      <visual name="elevator_visual">
+        <pose>-0.0225 0 0 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.045 0.56 0.009</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.90 0.32 0.10 1.0</ambient>
+          <diffuse>0.90 0.32 0.10 1.0</diffuse>
+        </material>
+      </visual>
+      <gravity>1</gravity>
+      <self_collide>0</self_collide>
+    </link>
+    <joint name="elevator_joint" type="revolute">
+      <parent>base_link</parent>
+      <child>elevator</child>
+      <pose>0 0 0 0 0 0</pose>
+      <axis>
+        <xyz>0 -1 0</xyz>
+        <limit>
+          <lower>-0.45</lower>
+          <upper>0.45</upper>
+        </limit>
+        <dynamics>
+          <damping>0.1</damping>
+        </dynamics>
+      </axis>
+    </joint>
+
+    <link name="rudder">
+      <pose>-0.840 0.0 0.130 0 0 0</pose>
+      <inertial>
+        <pose>-0.025 0 0 0 0 0</pose>
+        <mass>0.001</mass>
+        <inertia>
+          <ixx>1e-6</ixx><ixy>0</ixy><ixz>0</ixz>
+          <iyy>1e-6</iyy><iyz>0</iyz><izz>1e-6</izz>
+        </inertia>
+      </inertial>
+      <visual name="rudder_visual">
+        <pose>-0.025 0 0 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.050 0.010 0.21</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.90 0.32 0.10 1.0</ambient>
+          <diffuse>0.90 0.32 0.10 1.0</diffuse>
+        </material>
+      </visual>
+      <gravity>1</gravity>
+      <self_collide>0</self_collide>
+    </link>
+    <joint name="rudder_joint" type="revolute">
+      <parent>base_link</parent>
+      <child>rudder</child>
+      <pose>0 0 0 0 0 0</pose>
+      <axis>
+        <xyz>0 0 -1</xyz>
+        <limit>
+          <lower>-0.45</lower>
+          <upper>0.45</upper>
+        </limit>
+        <dynamics>
+          <damping>0.1</damping>
+        </dynamics>
+      </axis>
+    </joint>
+
+    <!-- Native joint state publisher for all 4 control surface hinges -->
+    <plugin filename="gz-sim-joint-state-publisher-system"
+            name="gz::sim::systems::JointStatePublisher">
+      <joint_name>aileron_left_joint</joint_name>
+      <joint_name>aileron_right_joint</joint_name>
+      <joint_name>elevator_joint</joint_name>
+      <joint_name>rudder_joint</joint_name>
+    </plugin>
+
+    <!-- Whole-airframe high-AR glider 6-DoF aerodynamics, AoA-dependent adverse yaw,
+         builtin actuator dynamics, and folding nose motor-assist propulsion -->
+    <plugin filename="AdvancedLiftDragPropwashPlugin"
+            name="gz::sim::systems::AdvancedLiftDragPropwash">
+      <link_name>base_link</link_name>
+      <forward>1 0 0</forward>
+      <upward>0 0 1</upward>
+      <cp>0 0 0</cp>
+
+      <area>0.45</area>
+      <mac>0.168</mac>
+      <AR>16.0</AR>
+      <eff>0.92</eff>
+      <air_density>1.2041</air_density>
+
+      <!-- Full-envelope post-stall model -->
+      <full_envelope_mode>true</full_envelope_mode>
+      <Cem_fp>-0.25</Cem_fp>
+      <alpha_stall>0.28</alpha_stall>
+      <M>15.0</M>
+      <roll_damping_post_stall>0.25</roll_damping_post_stall>
+
+      <!-- High-AR sailplane aerodynamic polar & 6-DoF derivatives -->
+      <CL0>0.25</CL0>
+      <CD0>0.015</CD0>
+      <Cem0>0.0153</Cem0>
+
+      <CLa>5.4</CLa>
+      <Cema>-0.65</Cema>
+
+      <CYb>-0.35</CYb>
+      <Cellb>-0.09</Cellb>
+      <Cenb>0.08</Cenb>
+
+      <Cellp>-0.58</Cellp>
+      <Cenp>-0.06</Cenp>
+
+      <CLq>6.0</CLq>
+      <Cemq>-12.0</Cemq>
+
+      <Cellr>0.14</Cellr>
+      <Cenr>-0.10</Cenr>
+
+      <!-- Battery bus -->
+      <battery>
+        <nominal_voltage>12.6</nominal_voltage>
+        <voltage_topic>/model/glider_advanced/battery/voltage</voltage_topic>
+      </battery>
+
+      <!-- Diagnostic status telemetry -->
+      <status_topic>/model/glider_advanced/aero_propwash/status</status_topic>
+      <status_rate_hz>20.0</status_rate_hz>
+
+      <!-- Small nose folding motor-assist propeller (zero thrust & H-force at u=0) -->
+      <propeller>
+        <name>nose_folding_prop</name>
+        <mode>builtin</mode>
+        <cmd_topic>/glider_advanced/cmd_throttle</cmd_topic>
+        <cmd_timeout>0.5</cmd_timeout>
+        <max_thrust>12.0</max_thrust>
+        <max_rpm>10000.0</max_rpm>
+        <thrust_expo>0.30</thrust_expo>
+        <slew_max>12.0</slew_max>
+        <delay>0.010</delay>
+        <time_constant_up>0.04</time_constant_up>
+        <time_constant_down>0.10</time_constant_down>
+        <turning_direction>ccw</turning_direction>
+        <torque_ratio>0.016</torque_ratio>
+        <rotor_inertia>2.0e-5</rotor_inertia>
+        <pitch_speed>32.0</pitch_speed>
+        <momentum_drag_coeff>0.15</momentum_drag_coeff>
+        <propeller_diameter>0.22</propeller_diameter>
+        <position>0.48 0 0</position>
+        <axis>1 0 0</axis>
+        <wing_immersion>0.0</wing_immersion>
+        <swirl_factor>0.0</swirl_factor>
+      </propeller>
+
+      <!-- 4 control surfaces in builtin_actuator mode -->
+      <num_ctrl_surfaces>4</num_ctrl_surfaces>
+
+      <!-- Left aileron: +rad = TE DOWN -> +CL, +Mx (roll right), -Mz adverse yaw at +alpha -->
+      <control_surface>
+        <name>aileron_left_joint</name>
+        <index>0</index>
+        <direction>1.0</direction>
+        <CD_ctrl>0.0</CD_ctrl>
+        <CY_ctrl>0.0</CY_ctrl>
+        <CL_ctrl>0.0020</CL_ctrl>
+        <Cell_ctrl>0.0028</Cell_ctrl>
+        <Cem_ctrl>0.0</Cem_ctrl>
+        <Cen_ctrl>0.0</Cen_ctrl>
+        <CD_ctrl_quad>0.03</CD_ctrl_quad>
+        <post_stall_effectiveness>0.30</post_stall_effectiveness>
+        <Cen_ctrl_alpha>-0.35</Cen_ctrl_alpha>
+        <actuator>
+          <mode>builtin_actuator</mode>
+          <cmd_topic>/glider_advanced/cmd_aileron_left</cmd_topic>
+          <init_angle>0.0</init_angle>
+          <min_angle>-0.45</min_angle>
+          <max_angle>0.45</max_angle>
+          <delay>0.015</delay>
+          <time_constant>0.030</time_constant>
+          <max_rate>8.0</max_rate>
+        </actuator>
+      </control_surface>
+
+      <!-- Right aileron: +rad = TE DOWN -> +CL, -Mx (roll left); -rad = TE UP reinforces -Mz adverse yaw -->
+      <control_surface>
+        <name>aileron_right_joint</name>
+        <index>1</index>
+        <direction>1.0</direction>
+        <CD_ctrl>0.0</CD_ctrl>
+        <CY_ctrl>0.0</CY_ctrl>
+        <CL_ctrl>0.0020</CL_ctrl>
+        <Cell_ctrl>-0.0028</Cell_ctrl>
+        <Cem_ctrl>0.0</Cem_ctrl>
+        <Cen_ctrl>0.0</Cen_ctrl>
+        <CD_ctrl_quad>0.03</CD_ctrl_quad>
+        <post_stall_effectiveness>0.30</post_stall_effectiveness>
+        <Cen_ctrl_alpha>0.35</Cen_ctrl_alpha>
+        <actuator>
+          <mode>builtin_actuator</mode>
+          <cmd_topic>/glider_advanced/cmd_aileron_right</cmd_topic>
+          <init_angle>0.0</init_angle>
+          <min_angle>-0.45</min_angle>
+          <max_angle>0.45</max_angle>
+          <delay>0.015</delay>
+          <time_constant>0.030</time_constant>
+          <max_rate>8.0</max_rate>
+        </actuator>
+      </control_surface>
+
+      <!-- Elevator: +rad = TE DOWN -> -My (pitch down); -rad = TE UP -> +My (pitch up) -->
+      <control_surface>
+        <name>elevator_joint</name>
+        <index>2</index>
+        <direction>1.0</direction>
+        <CD_ctrl>0.0</CD_ctrl>
+        <CY_ctrl>0.0</CY_ctrl>
+        <CL_ctrl>0.0065</CL_ctrl>
+        <Cell_ctrl>0.0</Cell_ctrl>
+        <Cem_ctrl>-0.022</Cem_ctrl>
+        <Cen_ctrl>0.0</Cen_ctrl>
+        <CD_ctrl_quad>0.03</CD_ctrl_quad>
+        <post_stall_effectiveness>0.55</post_stall_effectiveness>
+        <actuator>
+          <mode>builtin_actuator</mode>
+          <cmd_topic>/glider_advanced/cmd_elevator</cmd_topic>
+          <init_angle>0.0</init_angle>
+          <min_angle>-0.45</min_angle>
+          <max_angle>0.45</max_angle>
+          <delay>0.015</delay>
+          <time_constant>0.030</time_constant>
+          <max_rate>8.0</max_rate>
+        </actuator>
+      </control_surface>
+
+      <!-- Rudder: +rad = TE LEFT -> +CY, -Mz (yaw left); -rad = TE RIGHT -> +Mz (yaw right) -->
+      <control_surface>
+        <name>rudder_joint</name>
+        <index>3</index>
+        <direction>1.0</direction>
+        <CD_ctrl>0.0</CD_ctrl>
+        <CY_ctrl>0.0040</CY_ctrl>
+        <CL_ctrl>0.0</CL_ctrl>
+        <Cell_ctrl>0.0</Cell_ctrl>
+        <Cem_ctrl>0.0</Cem_ctrl>
+        <Cen_ctrl>-0.0032</Cen_ctrl>
+        <CD_ctrl_quad>0.03</CD_ctrl_quad>
+        <post_stall_effectiveness>0.55</post_stall_effectiveness>
+        <actuator>
+          <mode>builtin_actuator</mode>
+          <cmd_topic>/glider_advanced/cmd_rudder</cmd_topic>
+          <init_angle>0.0</init_angle>
+          <min_angle>-0.45</min_angle>
+          <max_angle>0.45</max_angle>
+          <delay>0.015</delay>
+          <time_constant>0.030</time_constant>
+          <max_rate>8.0</max_rate>
+        </actuator>
+      </control_surface>
+    </plugin>
+
+    <!-- ArduPilot SITL JSON bridge -->
+    <plugin name="ArduPilotPlugin" filename="ArduPilotPlugin">
+      <fdm_addr>127.0.0.1</fdm_addr>
+      <fdm_port_in>9002</fdm_port_in>
+      <connectionTimeoutMaxCount>5</connectionTimeoutMaxCount>
+      <lock_step>1</lock_step>
+      <no_time_sync>1</no_time_sync>
+
+      <modelXYZToAirplaneXForwardZDown degrees="true">0 0 0 180 0 0</modelXYZToAirplaneXForwardZDown>
+      <gazeboXYZToNED degrees="true">0 0 0 180 0 90</gazeboXYZToNED>
+
+      <imuName>base_link::imu_sensor</imuName>
+
+      <!-- Channel 0 (SERVO1_FUNCTION=4 Aileron): PWM > 1500 => roll right (+left TE down, -right TE up) -->
+      <control channel="0">
+        <jointName>aileron_left_joint</jointName>
+        <type>COMMAND</type>
+        <cmd_topic>/glider_advanced/cmd_aileron_left</cmd_topic>
+        <multiplier>0.90</multiplier>
+        <offset>-0.5</offset>
+        <servo_min>1000</servo_min>
+        <servo_max>2000</servo_max>
+      </control>
+      <control channel="0">
+        <jointName>aileron_right_joint</jointName>
+        <type>COMMAND</type>
+        <cmd_topic>/glider_advanced/cmd_aileron_right</cmd_topic>
+        <multiplier>-0.90</multiplier>
+        <offset>-0.5</offset>
+        <servo_min>1000</servo_min>
+        <servo_max>2000</servo_max>
+      </control>
+
+      <!-- Channel 1 (SERVO2_FUNCTION=19 Elevator): PWM > 1500 => pitch up (-rad TE up) -->
+      <control channel="1">
+        <jointName>elevator_joint</jointName>
+        <type>COMMAND</type>
+        <cmd_topic>/glider_advanced/cmd_elevator</cmd_topic>
+        <multiplier>-0.90</multiplier>
+        <offset>-0.5</offset>
+        <servo_min>1000</servo_min>
+        <servo_max>2000</servo_max>
+      </control>
+
+      <!-- Channel 2 (SERVO3_FUNCTION=70 Throttle): PWM 1000..2000 => normalized [0, 1] -->
+      <control channel="2">
+        <jointName>propeller_joint</jointName>
+        <type>COMMAND</type>
+        <cmd_topic>/glider_advanced/cmd_throttle</cmd_topic>
+        <multiplier>1.0</multiplier>
+        <offset>0.0</offset>
+        <servo_min>1000</servo_min>
+        <servo_max>2000</servo_max>
+      </control>
+
+      <!-- Channel 3 (SERVO4_FUNCTION=21 Rudder): PWM > 1500 => yaw right (-rad TE right) -->
+      <control channel="3">
+        <jointName>rudder_joint</jointName>
+        <type>COMMAND</type>
+        <cmd_topic>/glider_advanced/cmd_rudder</cmd_topic>
+        <multiplier>-0.90</multiplier>
+        <offset>-0.5</offset>
+        <servo_min>1000</servo_min>
+        <servo_max>2000</servo_max>
+      </control>
+    </plugin>
+  </model>
+</sdf>
