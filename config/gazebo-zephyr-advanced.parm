@@ -1,0 +1,105 @@
+# ArduPlane parameters for Gazebo Jetty AdvancedLiftDragPropwash flying wing
+# Model: zephyr_advanced_with_ardupilot
+#
+# Elevon polarity derivation (verified against ArduPlane/servos.cpp:176-196, 1040):
+#   k_elevon_left  (77) = (elevator - aileron) * MIXING_GAIN
+#   k_elevon_right (78) = (elevator + aileron) * MIXING_GAIN
+# With SERVO1_REVERSED=0 and SERVO2_REVERSED=0:
+#   - Pitch UP  (elevator > 0): left PWM > 1500, right PWM > 1500 (both TE UP)
+#   - Roll RIGHT (aileron > 0): left PWM < 1500 (TE DOWN), right PWM > 1500 (TE UP)
+# ArduPilotPlugin applies multiplier=+1.048, offset=-0.5 on [1000, 2000] PWM so
+# +delta_joint (and PWM > 1500) moves the physical trailing edge UP and (via
+# direction=-1.0 in AdvancedLiftDragPropwash) produces aero pitch-UP (My > 0).
+
+# Flying-wing elevon + pusher throttle servo mapping
+SERVO1_FUNCTION 77
+SERVO1_MIN      1000
+SERVO1_MAX      2000
+SERVO1_TRIM     1500
+SERVO1_REVERSED 0
+
+SERVO2_FUNCTION 78
+SERVO2_MIN      1000
+SERVO2_MAX      2000
+SERVO2_TRIM     1500
+SERVO2_REVERSED 0
+
+SERVO3_FUNCTION 70
+SERVO3_MIN      1000
+SERVO3_MAX      2000
+SERVO3_TRIM     1000
+SERVO3_REVERSED 0
+
+SERVO4_FUNCTION 0
+MIXING_GAIN     0.5
+
+# INS calibration markers for SITL JSON backend
+INS_ACCOFFS_X   0.001
+INS_ACCOFFS_Y   0.001
+INS_ACCOFFS_Z   0.001
+INS_ACCSCAL_X   1.001
+INS_ACCSCAL_Y   1.001
+INS_ACCSCAL_Z   1.001
+INS_ACC2OFFS_X  0.001
+INS_ACC2OFFS_Y  0.001
+INS_ACC2OFFS_Z  0.001
+INS_ACC2SCAL_X  1.001
+INS_ACC2SCAL_Y  1.001
+INS_ACC2SCAL_Z  1.001
+INS_GYR_CAL     0
+
+# Airspeed & battery
+ARSPD_TYPE      2
+ARSPD_USE       1
+AIRSPEED_MIN    10
+AIRSPEED_CRUISE 16
+AIRSPEED_MAX    25
+BATT_MONITOR    4
+
+# Throttle & attitude limits
+TRIM_THROTTLE   45
+THR_MIN         0
+THR_MAX         100
+PTCH_TRIM_DEG   0.0
+PTCH_LIM_MIN_DEG -20.0
+PTCH_LIM_MAX_DEG 25.0
+ROLL_LIMIT_DEG  45.0
+
+# Damped flying-wing rate controllers tuned for 15 ms delay + 30 ms actuator lag
+# (zephyr::wing has low pitch inertia I_pitch=0.083 kg*m^2 vs I_roll=0.387 kg*m^2)
+RLL2SRV_RMAX    75
+RLL2SRV_TCONST  0.40
+RLL_RATE_FF     0.15
+RLL_RATE_P      0.06
+RLL_RATE_I      0.06
+RLL_RATE_D      0.003
+
+PTCH2SRV_RMAX_DN 60
+PTCH2SRV_RMAX_UP 60
+PTCH2SRV_TCONST  0.45
+PTCH_RATE_FF     0.12
+PTCH_RATE_P      0.04
+PTCH_RATE_I      0.06
+PTCH_RATE_D      0.002
+PTCH2SRV_RLL     1.0
+KFF_RDDRMIX      0.0
+
+# Navigation & vertical tail-stand takeoff
+NAVL1_PERIOD     16
+WP_LOITER_RAD    60
+WP_RADIUS        30
+TKOFF_ALT        40
+TKOFF_DIST       150
+TKOFF_LVL_ALT    15
+TKOFF_LVL_PITCH  15
+TKOFF_THR_MAX    85
+TKOFF_THR_MINSPD 0
+TKOFF_THR_MINACC 0
+TKOFF_ROTATE_SPD 0
+
+# Allow smooth autonomous arming & mode switching in SITL without physical RC
+ARMING_CHECK    1
+ARMING_RUDDER   2
+FS_LONG_ACTN    0
+FS_SHORT_ACTN   0
+THR_FAILSAFE    0

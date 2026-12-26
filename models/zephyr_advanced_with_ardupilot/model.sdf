@@ -1,0 +1,256 @@
+<?xml version="1.0"?>
+<sdf version="1.9">
+  <model name="zephyr_advanced_with_ardupilot">
+    <include>
+      <uri>model://zephyr</uri>
+    </include>
+
+    <!-- Lightweight low-friction runway launch skids (+3 deg nose-up ground pitch,
+         clearing winglet bottoms at z=-0.061 m; zero edits to upstream zephyr) -->
+    <link name="launch_skid">
+      <pose>0 0 0 0 0 0</pose>
+      <inertial>
+        <mass>0.001</mass>
+        <inertia>
+          <ixx>1e-6</ixx><ixy>0</ixy><ixz>0</ixz>
+          <iyy>1e-6</iyy><iyz>0</iyz><izz>1e-6</izz>
+        </inertia>
+      </inertial>
+      <collision name="skid_front">
+        <pose>0 -0.28 -0.21 0 0 0</pose>
+        <geometry><sphere><radius>0.015</radius></sphere></geometry>
+        <surface>
+          <friction><ode><mu>0.02</mu><mu2>0.4</mu2><fdir1>0 -1 0</fdir1></ode></friction>
+        </surface>
+      </collision>
+      <collision name="skid_rear_left">
+        <pose>0.35 0.22 -0.17 0 0 0</pose>
+        <geometry><sphere><radius>0.015</radius></sphere></geometry>
+        <surface>
+          <friction><ode><mu>0.02</mu><mu2>0.4</mu2><fdir1>0 -1 0</fdir1></ode></friction>
+        </surface>
+      </collision>
+      <collision name="skid_rear_right">
+        <pose>-0.35 0.22 -0.17 0 0 0</pose>
+        <geometry><sphere><radius>0.015</radius></sphere></geometry>
+        <surface>
+          <friction><ode><mu>0.02</mu><mu2>0.4</mu2><fdir1>0 -1 0</fdir1></ode></friction>
+        </surface>
+      </collision>
+    </link>
+    <joint name="launch_skid_joint" type="fixed">
+      <parent>zephyr::wing</parent>
+      <child>launch_skid</child>
+    </joint>
+
+    <!-- Joint state publisher -->
+    <plugin filename="gz-sim-joint-state-publisher-system"
+            name="gz::sim::systems::JointStatePublisher">
+    </plugin>
+
+    <!-- Whole-airframe 6-DoF swept tailless flying-wing aerodynamics,
+         builtin pusher propulsion, and builtin elevon actuator dynamics.
+         Composite mass = 1.901 kg (zephyr 1.900 kg + launch_skid 0.001 kg),
+         true composite CG at y_link = -0.06770 m (cg_frd x = +0.06770 m).
+         Frame of zephyr::wing is x-left, y-back, z-up:
+           <forward>0 -1 0</forward>, <upward>0 0 1</upward>
+         => FRD basis in link frame: bx=(0,-1,0), by=(-1,0,0), bz=(0,0,-1).
+         Unified cp at (0, -0.0677, 0) => cp_frd = (+0.0677, 0, 0) (aligned to true CG).
+         Pusher disk at (0, 0.07, 0.008) => disk_pos_frd = (-0.07, 0, -0.008),
+         lever = disk_pos_frd - cp_frd = (-0.1377, 0, -0.008) (0.13770 m aft of true CG). -->
+    <plugin filename="AdvancedLiftDragPropwashPlugin"
+            name="gz::sim::systems::AdvancedLiftDragPropwash">
+      <link_name>zephyr::wing</link_name>
+      <forward>0 -1 0</forward>
+      <upward>0 0 1</upward>
+      <cp>0 -0.0677 0</cp>
+
+      <area>0.50</area>
+      <mac>0.36</mac>
+      <AR>4.0</AR>
+      <eff>0.85</eff>
+      <air_density>1.2041</air_density>
+
+      <!-- Full-envelope post-stall model -->
+      <full_envelope_mode>true</full_envelope_mode>
+      <Cem_fp>-0.25</Cem_fp>
+      <alpha_stall>0.34</alpha_stall>
+      <M>15.0</M>
+      <roll_damping_post_stall>0.25</roll_damping_post_stall>
+
+      <!-- Swept tailless flying-wing 6-DoF stability & damping derivatives -->
+      <CL0>0.14</CL0>
+      <CD0>0.032</CD0>
+      <Cem0>0.0102</Cem0>
+
+      <CLa>3.8</CLa>
+      <Cema>-0.38</Cema>
+
+      <CYb>-0.35</CYb>
+      <Cellb>-0.06</Cellb>
+      <Cenb>0.08</Cenb>
+
+      <Cellp>-0.38</Cellp>
+      <Cenp>-0.04</Cenp>
+
+      <CLq>2.5</CLq>
+      <Cemq>-1.8</Cemq>
+
+      <Cellr>0.08</Cellr>
+      <Cenr>-0.09</Cenr>
+
+      <!-- Battery bus -->
+      <battery>
+        <nominal_voltage>12.6</nominal_voltage>
+        <voltage_topic>/model/zephyr_advanced/battery/voltage</voltage_topic>
+      </battery>
+
+      <!-- Diagnostic status telemetry -->
+      <status_topic>/model/zephyr_advanced/aero_propwash/status</status_topic>
+      <status_rate_hz>20.0</status_rate_hz>
+
+      <!-- Builtin pusher propeller (no <visual_joint_name> to avoid double inertial torque) -->
+      <propeller>
+        <name>pusher_prop</name>
+        <mode>builtin</mode>
+        <cmd_topic>/zephyr_advanced/cmd_throttle</cmd_topic>
+        <cmd_timeout>0.5</cmd_timeout>
+        <max_thrust>24.0</max_thrust>
+        <max_rpm>11000.0</max_rpm>
+        <thrust_expo>0.30</thrust_expo>
+        <slew_max>12.0</slew_max>
+        <delay>0.010</delay>
+        <time_constant_up>0.04</time_constant_up>
+        <time_constant_down>0.10</time_constant_down>
+        <turning_direction>ccw</turning_direction>
+        <torque_ratio>0.018</torque_ratio>
+        <rotor_inertia>3.0e-5</rotor_inertia>
+        <pitch_speed>40.0</pitch_speed>
+        <momentum_drag_coeff>0.20</momentum_drag_coeff>
+        <propeller_diameter>0.24</propeller_diameter>
+        <position>0 0.07 0.008</position>
+        <axis>0 -1 0</axis>
+        <wing_immersion>0.0</wing_immersion>
+        <swirl_factor>0.0</swirl_factor>
+      </propeller>
+
+      <!-- Two elevons in builtin_actuator mode (unified convention:
+           +delta_joint moves physical trailing edge UP (+26.2 mm at +0.25 rad)
+           and direction=-1.0 produces aero pitch-UP My > 0) -->
+      <num_ctrl_surfaces>2</num_ctrl_surfaces>
+      <control_surface>
+        <name>zephyr::flap_left_joint</name>
+        <index>0</index>
+        <direction>-1.0</direction>
+        <CD_ctrl>0.0</CD_ctrl>
+        <CY_ctrl>0.0</CY_ctrl>
+        <CL_ctrl>0.0085</CL_ctrl>
+        <Cell_ctrl>0.0042</Cell_ctrl>
+        <Cem_ctrl>-0.0110</Cem_ctrl>
+        <Cen_ctrl>0.0</Cen_ctrl>
+        <CD_ctrl_quad>0.04</CD_ctrl_quad>
+        <post_stall_effectiveness>0.30</post_stall_effectiveness>
+        <Cen_ctrl_alpha>-0.08</Cen_ctrl_alpha>
+        <actuator>
+          <mode>builtin_actuator</mode>
+          <cmd_topic>/zephyr_advanced/cmd_flap_left</cmd_topic>
+          <init_angle>0.0</init_angle>
+          <min_angle>-0.524</min_angle>
+          <max_angle>0.524</max_angle>
+          <delay>0.015</delay>
+          <time_constant>0.030</time_constant>
+          <max_rate>8.0</max_rate>
+        </actuator>
+      </control_surface>
+
+      <control_surface>
+        <name>zephyr::flap_right_joint</name>
+        <index>1</index>
+        <direction>-1.0</direction>
+        <CD_ctrl>0.0</CD_ctrl>
+        <CY_ctrl>0.0</CY_ctrl>
+        <CL_ctrl>0.0085</CL_ctrl>
+        <Cell_ctrl>-0.0042</Cell_ctrl>
+        <Cem_ctrl>-0.0110</Cem_ctrl>
+        <Cen_ctrl>0.0</Cen_ctrl>
+        <CD_ctrl_quad>0.04</CD_ctrl_quad>
+        <post_stall_effectiveness>0.30</post_stall_effectiveness>
+        <Cen_ctrl_alpha>0.08</Cen_ctrl_alpha>
+        <actuator>
+          <mode>builtin_actuator</mode>
+          <cmd_topic>/zephyr_advanced/cmd_flap_right</cmd_topic>
+          <init_angle>0.0</init_angle>
+          <min_angle>-0.524</min_angle>
+          <max_angle>0.524</max_angle>
+          <delay>0.015</delay>
+          <time_constant>0.030</time_constant>
+          <max_rate>8.0</max_rate>
+        </actuator>
+      </control_surface>
+    </plugin>
+
+    <!-- ArduPilot SITL JSON bridge -->
+    <plugin name="ArduPilotPlugin" filename="ArduPilotPlugin">
+      <fdm_addr>127.0.0.1</fdm_addr>
+      <fdm_port_in>9002</fdm_port_in>
+      <connectionTimeoutMaxCount>5</connectionTimeoutMaxCount>
+      <lock_step>1</lock_step>
+      <no_time_sync>1</no_time_sync>
+
+      <!-- Zephyr is oriented x-left, y-back, z-up -->
+      <modelXYZToAirplaneXForwardZDown degrees="true">0 0 0 180 0 -90</modelXYZToAirplaneXForwardZDown>
+      <gazeboXYZToNED degrees="true">0 0 0 180 0 90</gazeboXYZToNED>
+
+      <imuName>zephyr::imu_link::imu_sensor</imuName>
+
+      <!--
+        ArduPlane elevon mixer (ArduPlane/servos.cpp:176-196, 1040):
+          k_elevon_left  (77) = (elevator - aileron) * MIXING_GAIN
+          k_elevon_right (78) = (elevator + aileron) * MIXING_GAIN
+        With SERVO1_REVERSED=0 and SERVO2_REVERSED=0:
+          PWM > 1500 => trailing-edge UP (pitch-up: both > 1500;
+                        roll-right: left < 1500 TE-down, right > 1500 TE-up).
+        Unified visual + aero convention (direction=-1.0 in AdvancedLiftDragPropwash):
+          +delta_joint (and PWM > 1500) physically moves trailing edge UP (+26.2 mm
+          at +0.25 rad) AND produces aero pitch-UP (My > 0).
+        Mapping PWM [1000, 2000] -> raw [0, 1] -> (raw - 0.5) * (+1.048) -> [-0.524, +0.524] rad:
+          PWM = 2000 (TE UP)   -> delta = +0.524 rad
+          PWM = 1500 (neutral) -> delta =  0.000 rad
+          PWM = 1000 (TE DOWN) -> delta = -0.524 rad
+      -->
+
+      <!-- Channel 0: SERVO1_FUNCTION=77 (Elevon Left), SERVO1_REVERSED=0 -->
+      <control channel="0">
+        <jointName>zephyr::flap_left_joint</jointName>
+        <type>COMMAND</type>
+        <cmd_topic>/zephyr_advanced/cmd_flap_left</cmd_topic>
+        <multiplier>1.048</multiplier>
+        <offset>-0.5</offset>
+        <servo_min>1000</servo_min>
+        <servo_max>2000</servo_max>
+      </control>
+
+      <!-- Channel 1: SERVO2_FUNCTION=78 (Elevon Right), SERVO2_REVERSED=0 -->
+      <control channel="1">
+        <jointName>zephyr::flap_right_joint</jointName>
+        <type>COMMAND</type>
+        <cmd_topic>/zephyr_advanced/cmd_flap_right</cmd_topic>
+        <multiplier>1.048</multiplier>
+        <offset>-0.5</offset>
+        <servo_min>1000</servo_min>
+        <servo_max>2000</servo_max>
+      </control>
+
+      <!-- Channel 2: SERVO3_FUNCTION=70 (Throttle), normalized [0, 1] -->
+      <control channel="2">
+        <jointName>zephyr::propeller_joint</jointName>
+        <type>COMMAND</type>
+        <cmd_topic>/zephyr_advanced/cmd_throttle</cmd_topic>
+        <multiplier>1.0</multiplier>
+        <offset>0.0</offset>
+        <servo_min>1000</servo_min>
+        <servo_max>2000</servo_max>
+      </control>
+    </plugin>
+  </model>
+</sdf>
